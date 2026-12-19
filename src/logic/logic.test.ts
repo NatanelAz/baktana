@@ -54,6 +54,38 @@ describe('plan', () => {
   });
 });
 
+describe('nutrients', () => {
+  it('weekday plan lands near calorie and protein targets, carbs and fat within range', () => {
+    const s = mk(); const ws = weekStart(today());
+    for (const k of [0, 1, 2, 3]) {
+      const p = planDay(s, addDays(ws, k)); const T = p.targets; const t = p.total;
+      expect(Math.abs(t.kcal - T.kcal) / T.kcal).toBeLessThan(0.06);
+      expect(Math.abs(t.p - T.p) / T.p).toBeLessThan(0.12);
+      expect(Math.abs(t.c - T.c) / T.c).toBeLessThan(0.3);
+      expect(Math.abs(t.f - T.f) / T.f).toBeLessThan(0.3);
+      expect(t.fs).toBeLessThanOrEqual(T.fs);
+    }
+  });
+  it('targets follow settings', () => {
+    const s = mk(); s.settings.proteinPerKg = 2.0; s.settings.fatPct = 25;
+    const T = planDay(s, addDays(weekStart(today()), 1)).targets;
+    expect(T.p).toBe(Math.min(132, Math.round((T.kcal * 0.4) / 4)));
+    expect(T.f).toBe(Math.max(40, Math.round((T.kcal * 0.25) / 9)));
+  });
+});
+
+describe('calendar', () => {
+  it('builds a valid .ics with meals and workouts', async () => {
+    const { buildICS } = await import('./calendar');
+    const s = mk();
+    const { ics, count } = buildICS(s, { food: true, workout: true, weeks: 1, workoutTime: '18:30' });
+    expect(ics.startsWith('BEGIN:VCALENDAR')).toBe(true);
+    expect(ics.trim().endsWith('END:VCALENDAR')).toBe(true);
+    expect(count).toBeGreaterThan(0);
+    expect(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true);
+  });
+});
+
 describe('kashrut', () => {
   it('warns about dairy too soon after meat, and offers black coffee', () => {
     const s = mk(); s.settings.meatDairyWaitH = 6; const ws = weekStart(today());

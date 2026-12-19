@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
-import { useT, PageHead, Seg, Bar, Sheet, KosherTag, toast, DayPicker, Switch, Icon, Kcal } from './kit';
+import { useT, PageHead, Seg, Bar, Sheet, KosherTag, toast, DayPicker, Switch, Icon, Kcal, MacroLine } from './kit';
 import { addDays, DAY_EN, DAY_EN_SHORT, DAY_HE, DAY_HE_SHORT, dow, fmtDate, monthKey, today, weekDays, weekStart, fromISO, toISO, type ISO } from '../logic/dates';
 import {
   assignWeek, autoMenu, dayOnPlan, dayProgress, getWeek, isLightWeek, lightWeeksOfPhase, mealById, menuChosen, menuNeeded, phaseOf, planDay,
@@ -10,6 +10,7 @@ import { kashrutWarnings } from '../logic/kashrut';
 import { mealKosher, mealMacro } from '../logic/nutrition';
 import { SESSION_TITLE, ENV_LABEL } from '../logic/workouts';
 import { SLOT_NAME, mealDetail } from './Sheets';
+import { CalendarSheet } from './CalendarSheet';
 import { go, useNav } from './nav';
 import type { State, WeekPlan, Env } from '../types';
 import type { Slot } from '../data/meals';
@@ -22,6 +23,7 @@ export function PlanScreen() {
   const nav = useNav();
   const [view, setView] = useState<View>('week');
   const [day, setDay] = useState<ISO>(today());
+  const [cal, setCal] = useState(false);
   const curWs = weekStart(today());
   const planningWs = dow(today()) >= s.settings.planningDay && s.weeks[curWs]?.planned ? addDays(curWs, 7) : curWs;
 
@@ -37,6 +39,8 @@ export function PlanScreen() {
           <div className="t-foot">{planningWs === curWs ? t('השבוע הנוכחי', 'This week') : t('השבוע הבא', 'Next week')} · {t('ימי אימון, ארוחת פינוק ותפריט', 'Workout days, treat meal and menu')}</div></div>
         <Icon.chev />
       </button>
+      <button className="btn btn-secondary btn-block" onClick={() => setCal(true)}>📅 {t('הוספה ללוח השנה (אפל, Google ועוד)', 'Add to calendar (Apple, Google…)')}</button>
+      <CalendarSheet open={cal} onClose={() => setCal(false)} />
       <Seg value={view} onChange={setView} options={[{ v: 'day', label: t('יום', 'Day') }, { v: 'week', label: t('שבוע', 'Week') }, { v: 'month', label: t('חודש', 'Month') }, { v: 'phase', label: t('שלב', 'Phase') }]} />
       {view === 'day' && <DayView s={s} d={day} setD={setDay} />}
       {view === 'week' && <WeekView s={s} onDay={(d) => { setDay(d); setView('day'); }} />}
@@ -72,7 +76,7 @@ function DayView({ s, d, setD }: { s: State; d: ISO; setD: (d: ISO) => void }) {
         <div className="card">
           {plan.meals.map((pm) => (
             <button key={pm.slot} className="row-btn" onClick={() => setSlot(pm.slot)}>
-              <div className="grow"><div className="eyebrow">{SLOT_NAME(t, pm.slot)}</div><div className="t-head">{t.he ? pm.meal.he : pm.meal.en}</div><div className="t-foot">{mealDetail(s, pm, t.lang)}</div>{pm.meal.id !== 'skip' && <Kcal v={pm.macro.kcal} />}</div>
+              <div className="grow"><div className="eyebrow">{SLOT_NAME(t, pm.slot)}</div><div className="t-head">{t.he ? pm.meal.he : pm.meal.en}</div><div className="t-foot">{mealDetail(s, pm, t.lang)}</div>{pm.meal.id !== 'skip' && <div className="row wrap" style={{ gap: 8 }}><Kcal v={pm.macro.kcal} /><MacroLine m={pm.macro} /></div>}</div>
               <KosherTag k={pm.kosher} /><Icon.swap />
             </button>
           ))}
@@ -317,6 +321,7 @@ export function WeekPlanner({ ws, onDone }: { ws: ISO; onDone: () => void }) {
         {isLightWeek(s, ws) && <div className="banner warn mt1"><span className="b-emoji">🌤️</span><span>{t('זה שבוע קל: אוכלים ברמת תחזוקה.', 'This is a light week: eating at maintenance.')}</span></div>}
       </div>
       {foodOn && chosen < need && <div className="banner info"><span className="b-emoji">💡</span><span>{t('לא נבחרו מספיק ארוחות, אז השאר יחזרו על מה שבחרת.', 'Not enough meals chosen; the rest will repeat your picks.')}</span></div>}
+      <p className="t-foot">{t('אחרי השמירה אפשר להוסיף את השבוע ללוח השנה ממסך "תוכנית".', 'After saving you can add the week to your calendar from the Plan screen.')}</p>
       {preview.length > 0 && <div className="banner warn"><span className="b-emoji">⏱️</span><span>{t(`יש ${preview.length} מקרים של חלבי מוקדם מדי אחרי בשרי. במסך "היום" תופיע הצעה להחלפה בלחיצה.`, `${preview.length} dairy-too-soon-after-meat cases. Today’s screen will offer a one-tap swap.`)}</span></div>}
     </div>,
   ].filter(Boolean);

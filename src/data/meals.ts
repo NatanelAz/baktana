@@ -9,7 +9,7 @@ export interface Meal {
   prep?: string[];       // components that can be cooked in a batch (meal prep)
   quick?: boolean;       // under ~5 minutes
   kind?: MealKind;
-  fixed?: { kcal: number; p: number; c: number; f: number; kosher: 'meat' | 'dairy' | 'parve' }; // estimates for non-itemised meals
+  fixed?: { kcal: number; p: number; c: number; f: number; fib: number; fs: number; kosher: 'meat' | 'dairy' | 'parve' }; // estimates for non-itemised meals
   custom?: boolean;
 }
 
@@ -73,17 +73,17 @@ export const MEALS: Meal[] = [
   // ── Special meals (estimates) ──
   { id: 'plate', he: 'בנה צלחת', en: 'Build a plate', slots: ['lunch'], kind: 'plate', items: [] },
   { id: 'family_friday', he: 'ארוחה משפחתית של שישי', en: 'Friday family dinner', slots: ['dinner'], kind: 'family', items: [],
-    fixed: { kcal: 1050, p: 45, c: 110, f: 45, kosher: 'meat' } },
+    fixed: { kcal: 1050, p: 45, c: 110, f: 45, fib: 8, fs: 25, kosher: 'meat' } },
   { id: 'shabbat_lunch', he: 'ארוחת צהריים של שבת', en: 'Shabbat lunch', slots: ['lunch'], kind: 'shabbat', items: [],
-    fixed: { kcal: 850, p: 45, c: 85, f: 35, kosher: 'meat' } },
+    fixed: { kcal: 850, p: 45, c: 85, f: 35, fib: 7, fs: 6, kosher: 'meat' } },
   { id: 'shabbat_light', he: 'ארוחת צהריים רגילה בשבת', en: 'Regular Saturday lunch', slots: ['lunch'], kind: 'shabbat', items: [],
-    fixed: { kcal: 600, p: 35, c: 60, f: 22, kosher: 'meat' } },
+    fixed: { kcal: 600, p: 35, c: 60, f: 22, fib: 6, fs: 3, kosher: 'meat' } },
   { id: 'family_light', he: 'ארוחה משפחתית (בלי פינוק)', en: 'Family dinner (no treat)', slots: ['dinner'], kind: 'family', items: [],
-    fixed: { kcal: 750, p: 40, c: 75, f: 30, kosher: 'meat' } },
+    fixed: { kcal: 750, p: 40, c: 75, f: 30, fib: 7, fs: 5, kosher: 'meat' } },
   { id: 'treat_event', he: 'ארוחת פינוק / אירוע', en: 'Treat meal / event', slots: ['dinner', 'lunch'], kind: 'family', items: [],
-    fixed: { kcal: 1050, p: 40, c: 110, f: 48, kosher: 'meat' } },
+    fixed: { kcal: 1050, p: 40, c: 110, f: 48, fib: 6, fs: 30, kosher: 'meat' } },
   { id: 'eat_out', he: 'אוכל בחוץ', en: 'Eating out', slots: ['dinner', 'lunch', 'breakfast'], kind: 'out', items: [],
-    fixed: { kcal: 750, p: 30, c: 80, f: 32, kosher: 'parve' } },
+    fixed: { kcal: 750, p: 30, c: 80, f: 32, fib: 5, fs: 10, kosher: 'parve' } },
   { id: 'sat_cake', he: 'נשנוש עוגה עם קפה', en: 'A slice of cake with coffee', slots: ['breakfast'], kind: 'shabbat', quick: true,
     items: [['cake', 50]] },
   { id: 'skip', he: 'מדלגת על הארוחה', en: 'Skipping this meal', slots: ['breakfast'], items: [] },
@@ -91,7 +91,7 @@ export const MEALS: Meal[] = [
 export const SPECIAL_MEALS = new Set(['plate', 'family_friday', 'shabbat_lunch', 'shabbat_light', 'family_light', 'treat_event', 'eat_out', 'sat_cake', 'skip']);
 
 // Eating-out presets: one tap, estimate included in the weekly budget.
-export interface OutPreset { id: string; he: string; en: string; kcal: number; p: number; c: number; f: number; kosher: 'meat' | 'dairy' | 'parve' }
+export interface OutPreset { id: string; he: string; en: string; kcal: number; p: number; c: number; f: number; fib?: number; fs?: number; kosher: 'meat' | 'dairy' | 'parve' }
 export const EAT_OUT: OutPreset[] = [
   { id: 'cafe_breakfast', he: 'ארוחת בוקר בבית קפה', en: 'Café breakfast', kcal: 750, p: 30, c: 70, f: 38, kosher: 'dairy' },
   { id: 'cafe_salad', he: 'סלט גדול בבית קפה', en: 'Café big salad', kcal: 550, p: 25, c: 30, f: 36, kosher: 'dairy' },
@@ -160,7 +160,7 @@ export const PLATE_CARB: PlateOpt[] = [
   { id: 'none', he: 'בלי פחמימה', en: 'No carb', food: '', grams: 0 },
 ];
 export const PLATE_VEG: PlateOpt[] = [
-  { id: 'salad', he: 'סלט ירקות', en: 'Salad', food: 'cucumber', grams: 200 },
+  { id: 'salad', he: 'סלט ירקות', en: 'Salad', food: 'israeli_salad', grams: 250 },
   { id: 'cooked', he: 'ירקות מבושלים', en: 'Cooked veggies', food: 'mixed_veg', grams: 180 },
   { id: 'soup', he: 'מרק ירקות', en: 'Vegetable soup', food: 'veg_soup', grams: 300 },
 ];

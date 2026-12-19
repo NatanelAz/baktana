@@ -11,10 +11,12 @@ import type { Meal } from '../data/meals';
 import { PLATE_CARB, PLATE_PROTEIN, PLATE_VEG } from '../data/meals';
 import type { PlateChoice } from '../types';
 
-export interface Macro { kcal: number; p: number; c: number; f: number }
-export const ZERO: Macro = { kcal: 0, p: 0, c: 0, f: 0 };
-export const addM = (a: Macro, b: Macro): Macro => ({ kcal: a.kcal + b.kcal, p: a.p + b.p, c: a.c + b.c, f: a.f + b.f });
-export const mulM = (a: Macro, k: number): Macro => ({ kcal: a.kcal * k, p: a.p * k, c: a.c * k, f: a.f * k });
+export interface Macro { kcal: number; p: number; c: number; f: number; fib: number; fs: number } // fs = free (added) sugar
+export const ZERO: Macro = { kcal: 0, p: 0, c: 0, f: 0, fib: 0, fs: 0 };
+export const addM = (a: Macro, b: Macro): Macro => ({ kcal: a.kcal + b.kcal, p: a.p + b.p, c: a.c + b.c, f: a.f + b.f, fib: a.fib + b.fib, fs: a.fs + b.fs });
+export const subM = (a: Macro, b: Macro): Macro => addM(a, mulM(b, -1));
+export const mulM = (a: Macro, k: number): Macro => ({ kcal: a.kcal * k, p: a.p * k, c: a.c * k, f: a.f * k, fib: a.fib * k, fs: a.fs * k });
+export const M = (kcal: number, p: number, c: number, f: number, fib = 0, fs = 0): Macro => ({ kcal, p, c, f, fib, fs });
 
 export const KCAL_PER_KG = 7700;
 export const MAX_RATE = 0.5;
@@ -26,7 +28,19 @@ export function bmr(p: Pick<Profile, 'gender' | 'age' | 'heightCm'>, kg: number)
 export const maintenance = (p: Pick<Profile, 'gender' | 'age' | 'heightCm'>, kg: number) => bmr(p, kg) * 1.2;
 // Net extra energy of a workout: (MET − 1) × kg × hours. Beginner mixed strength/cardio ≈ 5 MET.
 export const workoutKcal = (kg: number, minutes: number, met = 5) => (met - 1) * kg * (minutes / 60);
-export const proteinTarget = (goalKg: number) => Math.round(goalKg * 1.6);
+export const proteinTarget = (goalKg: number, perKg = 1.6) => Math.round(goalKg * perKg);
+
+/** Daily nutrient targets for a calorie budget.
+ *  Protein: g/kg of goal weight (default 1.6; ISSN & meta-analyses: 1.2–2.2 while dieting preserves muscle and satiety).
+ *  Fat: % of calories (default 30%; AMDR 20–35%), never below 0.6 g/kg.  Carbs: the rest.
+ *  Fibre: ≥25 g women / ≥30 g men (EFSA / WHO).  Free sugar: ≤10% of calories (WHO). */
+export interface Targets { kcal: number; p: number; c: number; f: number; fib: number; fs: number }
+export function dayTargets(kcal: number, gender: Gender, goalKg: number, perKg = 1.6, fatPct = 30): Targets {
+  const p = Math.min(proteinTarget(goalKg, perKg), Math.round((kcal * 0.4) / 4));
+  const f = Math.max(Math.round(goalKg * 0.6), Math.round((kcal * fatPct) / 100 / 9));
+  const c = Math.max(50, Math.round((kcal - p * 4 - f * 9) / 4));
+  return { kcal, p, c, f, fib: gender === 'm' ? 30 : 25, fs: Math.round((kcal * 0.1) / 4) };
+}
 
 /** Weekly loss rate needed to hit the goal date, capped to the safe maximum. */
 export function weeklyRate(kgLeft: number, weeksLeft: number) {
@@ -43,7 +57,7 @@ export function safeWeeks(kgLeft: number) {
 
 export function foodMacro(f: Food, grams: number): Macro {
   const k = grams / 100;
-  return { kcal: f.kcal * k, p: f.p * k, c: f.c * k, f: f.f * k };
+  return { kcal: f.kcal * k, p: f.p * k, c: f.c * k, f: f.f * k, fib: (f.fib ?? 0) * k, fs: (f.fs ?? 0) * k };
 }
 export function itemsMacro(items: [string, number][], foods: Record<string, Food>, scale = 1): Macro {
   return items.reduce((acc, [id, g]) => (foods[id] ? addM(acc, foodMacro(foods[id], g * scale)) : acc), ZERO);
@@ -69,20 +83,21 @@ export function coffeeKcal(size: keyof typeof COFFEE_MILK_ML, withMilk: boolean)
   return withMilk ? Math.round(COFFEE_MILK_ML[size] * 0.6) + 2 : 2;
 }
 export function coffeeMacro(size: keyof typeof COFFEE_MILK_ML, withMilk: boolean): Macro {
-  if (!withMilk) return { kcal: 2, p: 0, c: 0, f: 0 };
+  if (!withMilk) return M(2, 0, 0, 0);
   const ml = COFFEE_MILK_ML[size];
-  return { kcal: ml * 0.6 + 2, p: ml * 0.033, c: ml * 0.047, f: ml * 0.03 };
+  return M(ml * 0.6 + 2, ml * 0.033, ml * 0.047, ml * 0.03);
 }
 
 /** Hand-portion recommendation for "build a plate" given a calorie target for the lunch. */
-export function plateRecommendation(target: number) {
-  // Reference plate = 1 palm chicken (≈180) + 1 fist rice (≈195) + veg (≈40) + thumb of oil/tahini (≈45) ≈ 460 kcal
-  const k = target / 460;
+export function plateRecommendation(target: number, protein?: number) {
+  // Reference: 1 palm chicken ≈ 180 kcal / 34 g protein, 1 fist rice ≈ 195 kcal, veg ≈ 40, thumb of oil/tahini ≈ 45.
   const round = (x: number) => Math.max(0.5, Math.round(x * 2) / 2);
-  return { protein: round(Math.min(2, Math.max(1, k))), carb: round(Math.min(1.5, k * 0.9)), veg: 2, fat: 1 };
+  const palms = protein ? round(Math.min(2.5, Math.max(1, protein / 34))) : round(Math.min(2, Math.max(1, target / 460)));
+  const fists = round(Math.min(2, Math.max(0.5, (target - palms * 180 - 85) / 195)));
+  return { protein: palms, carb: fists, veg: 2, fat: 1 };
 }
-export function plateMacro(ch: PlateChoice, target: number, foods: Record<string, Food>): Macro {
-  const rec = plateRecommendation(target);
+export function plateMacro(ch: PlateChoice, target: number, foods: Record<string, Food>, protein?: number): Macro {
+  const rec = plateRecommendation(target, protein);
   const pr = PLATE_PROTEIN.find((x) => x.id === ch.protein) ?? PLATE_PROTEIN[0];
   const cb = PLATE_CARB.find((x) => x.id === ch.carb) ?? PLATE_CARB[0];
   const vg = PLATE_VEG.find((x) => x.id === ch.veg) ?? PLATE_VEG[0];

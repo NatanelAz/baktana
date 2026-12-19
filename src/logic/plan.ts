@@ -8,8 +8,8 @@ import { FOOD_BY_ID, type Food, type Kosher } from '../data/foods';
 import { MEALS, SNACKS, SPECIAL_MEALS, EAT_OUT, type Meal, type Slot } from '../data/meals';
 import HOLIDAYS from '../data/holidays.json';
 import {
-  addM, coffeeMacro, maintenance, mealKosher, mealMacro, minIntake, mulM, plateMacro, plateKosher, safeWeeks,
-  weeklyRate, workoutKcal, ZERO, SIZE_K, EXTRA_KCAL, KCAL_PER_KG, itemsMacro, type Macro,
+  addM, subM, M, coffeeMacro, maintenance, mealKosher, mealMacro, minIntake, mulM, plateMacro, plateKosher, safeWeeks, foodMacro,
+  weeklyRate, workoutKcal, ZERO, SIZE_K, EXTRA_KCAL, KCAL_PER_KG, itemsMacro, dayTargets, type Macro, type Targets,
 } from './nutrition';
 import { buildSession, sessionOrder, type Session } from './workouts';
 
@@ -215,16 +215,19 @@ export function weekTargets(s: State, ws: ISO): Record<ISO, number> {
 }
 
 // ───────────────────────── a planned day ─────────────────────────
-export interface PlannedMeal { slot: Slot; meal: Meal; scale: number; macro: Macro; kosher: Kosher; time: number; target: number }
+export interface PlannedMeal {
+  slot: Slot; meal: Meal; scale: number; macro: Macro; kosher: Kosher; time: number; target: number;
+  items: [string, number][];      // planned grams per ingredient (already adjusted to the day's targets)
+  protein?: number;               // protein target for this slot (used by build-a-plate)
+}
 export interface PlannedDay {
-  date: ISO; target: number; light: boolean; holiday?: string;
+  date: ISO; target: number; targets: Targets; light: boolean; holiday?: string;
   meals: PlannedMeal[]; snackId: string; snackMacro: Macro;
   coffee: { cups: number; each: Macro; milk: boolean };
   session?: Session; sessionIndex?: number;
   total: Macro;
 }
 
-const ROUND = (x: number) => Math.round(x * 20) / 20;
 
 export function snackFor(s: State, d: ISO) {
   const allowed = SNACKS.filter((x) => !x.items.some(([f]) => s.settings.dislikes.includes(f)));
@@ -266,56 +269,109 @@ export function balanceFactor(s: State, ws: ISO, d: ISO): number {
   return Math.max(0.85, 1 - over / Math.max(remaining, 1));
 }
 
+/** Ingredient groups the planner may resize separately: protein foods, carbs, fats, and vegetables (veg only grow, for fibre & volume). */
+const groupOf = (f: Food | undefined) => (!f ? -1 : f.role === 'protein' ? 0 : f.role === 'carb' ? 1 : f.role === 'fat' ? 2 : f.role === 'veg' ? 3 : -1);
+const BOUNDS: [number, number][] = [[0.75, 1.8], [0.4, 1.5], [0.4, 2.0], [1, 2]];
+
+/** One scale per group so the day's home meals land on kcal, protein, carbs, fat – and reach the fibre minimum.
+ *  Weighted least squares (kcal units), coordinate descent with bounds; fibre counts only when below target. */
+export function solveGroups(items: { food: Food; g: number }[], R: { kcal: number; p: number; c: number; f: number; fib: number }): number[] {
+  const NG = 4;
+  const G = Array.from({ length: NG }, (_, gi) => items.filter((x) => groupOf(x.food) === gi).reduce((acc, x) => addM(acc, foodMacro(x.food, x.g)), ZERO));
+  const V = items.filter((x) => groupOf(x.food) < 0).reduce((acc, x) => addM(acc, foodMacro(x.food, x.g)), ZERO);
+  const rows = [(m: Macro) => m.kcal, (m: Macro) => m.p * 4, (m: Macro) => m.c * 4, (m: Macro) => m.f * 9, (m: Macro) => m.fib * 25];
+  const tgt = [R.kcal, R.p * 4, R.c * 4, R.f * 9, R.fib * 25];
+  const w = [3, 2, 1, 1, 1];
+  const oneSided = [false, false, false, false, true]; // fibre: only a shortfall is penalised
+  const sc = Array(NG).fill(1);
+  const val = (k: number) => rows[k](V) + G.reduce((t, gm, h) => t + rows[k](gm) * sc[h], 0);
+  for (let it = 0; it < 50; it++) {
+    for (let g = 0; g < NG; g++) {
+      let num = 0, den = 0;
+      for (let k = 0; k < rows.length; k++) {
+        if (oneSided[k] && val(k) >= tgt[k]) continue;
+        const bk = rows[k](G[g]);
+        const ak = val(k) - rows[k](G[g]) * sc[g] - tgt[k];
+        num += w[k] * ak * bk; den += w[k] * bk * bk;
+      }
+      if (den > 0) sc[g] = Math.min(BOUNDS[g][1], Math.max(BOUNDS[g][0], -num / den));
+    }
+  }
+  return sc.map((x) => Math.round(x * 20) / 20);
+}
+
 export function planDay(s: State, d: ISO): PlannedDay {
   const foods = allFoods(s);
   const ws = weekStart(d); const w = getWeek(s, ws);
-  const targets = weekTargets(s, ws);
-  const target = Math.round(targets[d] * balanceFactor(s, ws, d));
+  const weekT = weekTargets(s, ws);
+  const target = Math.round(weekT[d] * balanceFactor(s, ws, d));
   const st = s.settings;
+  const p = s.profile;
+  const T = dayTargets(target, p?.gender ?? 'f', p?.goalWeight ?? 65, st.proteinPerKg, st.fatPct);
   const coffeeEach = coffeeMacro(st.coffeeSize, st.coffeeMilk);
   const cups = st.coffeeCups;
   const snack = snackFor(s, d);
   const snackMacro = itemsMacro(snack.items, foods);
   const assign = w.assign[d] ?? assignWeek(s, ws, w).assign[d] ?? {};
   const log = s.log[d];
+  const share: Record<Slot, number> = { breakfast: 0.22, lunch: 0.39, dinner: 0.39 };
 
-  // fixed parts first
-  const fixedKcal = cups * coffeeEach.kcal + snackMacro.kcal;
   const metas = SLOTS.map((slot) => {
     const l = log?.meals[slot];
     const id = l?.status === 'skipped' ? 'skip' : l?.swap ?? assign[slot] ?? 'skip';
     return { slot, meal: mealById(s, id) ?? MEALS.find((m) => m.id === 'skip')! };
   });
-  const fixedMeals = metas.filter((x) => x.meal.fixed || x.meal.id === 'skip');
-  const fixedMealsKcal = fixedMeals.reduce((t, x) => t + (x.meal.fixed?.kcal ?? 0), 0);
-  let rest = Math.max(300, target - fixedKcal - fixedMealsKcal);
-  const flex = metas.filter((x) => !x.meal.fixed && x.meal.id !== 'skip');
-  const share: Record<Slot, number> = { breakfast: 0.22, lunch: 0.39, dinner: 0.39 };
-  const shareSum = flex.reduce((t, x) => t + share[x.slot], 0) || 1;
-  if (dow(d) === 6) rest = Math.max(rest, 350);
+  const isFixed = (m: Meal) => !!m.fixed || m.id === 'skip' || m.kind === 'shabbat';
+  const out: Record<string, PlannedMeal> = {};
+  const mk = (slot: Slot, meal: Meal, macro: Macro, kosher: Kosher, items: [string, number][], tgt: number, protein?: number): PlannedMeal =>
+    ({ slot, meal, scale: 1, macro, kosher, time: SLOT_TIME[slot], target: Math.round(tgt), items, protein });
 
-  const meals: PlannedMeal[] = metas.map(({ slot, meal }) => {
-    const slotTarget = meal.fixed ? meal.fixed.kcal : (rest * share[slot]) / shareSum;
-    let macro: Macro; let scale = 1; let kosher: Kosher;
-    if (meal.id === 'plate') {
-      const ch = log?.meals[slot]?.plate ?? { protein: 'chicken', carb: 'rice', veg: 'salad', size: 'regular' as const };
-      macro = plateMacro(ch, slotTarget, foods); kosher = plateKosher(ch);
-    } else if (meal.id === 'eat_out' && log?.meals[slot]?.outPreset) {
-      const pr = EAT_OUT.find((x) => x.id === log.meals[slot]!.outPreset)!;
-      macro = { kcal: pr.kcal, p: pr.p, c: pr.c, f: pr.f }; kosher = pr.kosher;
-    } else if (meal.fixed || meal.id === 'skip') {
-      macro = meal.fixed ? mealMacro(meal, foods) : ZERO; kosher = meal.fixed?.kosher ?? 'parve';
-    } else {
-      const base = mealMacro(meal, foods).kcal || 1;
-      scale = meal.kind === 'shabbat' ? 1 : ROUND(Math.min(1.5, Math.max(0.7, slotTarget / base)));
-      macro = mealMacro(meal, foods, scale); kosher = mealKosher(meal, foods);
-    }
-    return { slot, meal, scale, macro, kosher, time: SLOT_TIME[slot], target: Math.round(slotTarget) };
+  // 1) fixed parts: coffee, snack, family / Shabbat / eating-out estimates
+  let R: Macro = subM(subM(M(T.kcal, T.p, T.c, T.f, T.fib), mulM(coffeeEach, cups)), snackMacro);
+  for (const { slot, meal } of metas.filter((x) => isFixed(x.meal) || x.meal.id === 'eat_out')) {
+    let macro: Macro; let kosher: Kosher = meal.fixed?.kosher ?? 'parve';
+    const pr = meal.id === 'eat_out' ? EAT_OUT.find((x) => x.id === log?.meals[slot]?.outPreset) : undefined;
+    if (pr) { macro = M(pr.kcal, pr.p, pr.c, pr.f, pr.fib ?? 5, pr.fs ?? 8); kosher = pr.kosher; }
+    else if (meal.fixed) macro = M(meal.fixed.kcal, meal.fixed.p, meal.fixed.c, meal.fixed.f, meal.fixed.fib, meal.fixed.fs);
+    else if (meal.id === 'skip') macro = ZERO;
+    else { macro = mealMacro(meal, foods); kosher = mealKosher(meal, foods); }
+    out[slot] = mk(slot, meal, macro, kosher, meal.fixed ? [] : meal.items, macro.kcal);
+    R = subM(R, macro);
+  }
+  const flex = metas.filter((x) => !out[x.slot]);
+  const shareSum = flex.reduce((t, x) => t + share[x.slot], 0) || 1;
+  const floorKcal = Math.max(300, R.kcal);
+  R = { ...R, kcal: floorKcal, p: Math.max(R.p, 15), c: Math.max(R.c, 30), f: Math.max(R.f, 8), fib: Math.max(R.fib, 0) };
+
+  // 2) build-a-plate (buffet): hand portions sized to its share of calories and protein
+  for (const { slot, meal } of flex.filter((x) => x.meal.id === 'plate')) {
+    const k = share[slot] / shareSum;
+    const ch = log?.meals[slot]?.plate ?? { protein: 'chicken', carb: 'rice', veg: 'salad', size: 'regular' as const };
+    const macro = plateMacro(ch, R.kcal * k, foods, R.p * k);
+    out[slot] = mk(slot, meal, macro, plateKosher(ch), [], R.kcal * k, R.p * k);
+  }
+  const used = flex.filter((x) => x.meal.id === 'plate').reduce((acc, x) => addM(acc, out[x.slot].macro), ZERO);
+  R = subM(R, used);
+  const home = flex.filter((x) => x.meal.id !== 'plate');
+  const homeShare = home.reduce((t, x) => t + share[x.slot], 0) || 1;
+
+  // 3) home meals: size each to its slot's calories, then resize protein / carbs / fat together to hit the day's targets
+  const sized = home.map(({ slot, meal }) => {
+    const slotK = (Math.max(R.kcal, 250) * share[slot]) / homeShare;
+    const k = Math.min(1.5, Math.max(0.7, slotK / (mealMacro(meal, foods).kcal || 1)));
+    return { slot, meal, slotK, items: meal.items.map(([id, g]) => [id, g * k] as [string, number]) };
   });
+  const sc = sized.length ? solveGroups(sized.flatMap((x) => x.items.filter(([id]) => foods[id]).map(([id, g]) => ({ food: foods[id], g }))), R) : [1, 1, 1, 1];
+  for (const x of sized) {
+    const items = x.items.map(([id, g]) => { const gi = groupOf(foods[id]); return [id, Math.round(g * (gi >= 0 ? sc[gi] : 1))] as [string, number]; });
+    out[x.slot] = mk(x.slot, x.meal, itemsMacro(items, foods), mealKosher(x.meal, foods), items, x.slotK);
+  }
+
+  const meals = SLOTS.map((slot) => out[slot]);
   const sess = sessionFor(s, d);
   const total = meals.reduce((t, m) => addM(t, m.macro), addM(mulM(coffeeEach, cups), snackMacro));
   return {
-    date: d, target, light: isLightDay(s, d), holiday: holidayOn(s, d),
+    date: d, target, targets: T, light: isLightDay(s, d), holiday: holidayOn(s, d),
     meals, snackId: snack.id, snackMacro, coffee: { cups, each: coffeeEach, milk: st.coffeeMilk },
     session: sess?.session, sessionIndex: sess?.index, total,
   };
@@ -337,7 +393,7 @@ export function consumed(s: State, d: ISO, plan?: PlannedDay): Macro {
   if (log.snack?.done || log.catchUp) m = addM(m, p.snackMacro);
   const cups = log.coffee ? log.coffee.cups : log.catchUp ? p.coffee.cups : 0;
   if (cups) m = addM(m, mulM(log.coffee?.black ? coffeeMacro('small', false) : p.coffee.each, cups));
-  for (const e of log.extras ?? []) m = addM(m, { kcal: e.kcal, p: e.kcal * 0.03, c: e.kcal * 0.12, f: e.kcal * 0.04 });
+  for (const e of log.extras ?? []) m = addM(m, M(e.kcal, e.kcal * 0.03, e.kcal * 0.12, e.kcal * 0.04, e.kcal * 0.003, e.size === 'snack' ? 0 : e.kcal * 0.03));
   return m;
 }
 export const extraKcal = (size: keyof typeof EXTRA_KCAL) => EXTRA_KCAL[size];

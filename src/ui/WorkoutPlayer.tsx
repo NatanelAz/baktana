@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
 import { useT, Check, Icon, beep, unlockAudio, Sheet, toast } from './kit';
 import { planDay, getWeek } from '../logic/plan';
-import { buildSession, SESSION_TITLE, ENV_LABEL, type Block } from '../logic/workouts';
+import { buildSession, SESSION_TITLE, SESSION_GOAL, ENV_LABEL, equipment, type Block } from '../logic/workouts';
+import { workoutKcal } from '../logic/nutrition';
+import { currentWeight } from '../logic/plan';
 import { EX } from '../data/exercises';
 import { weekStart, type ISO } from '../logic/dates';
 import { go } from './nav';
@@ -19,7 +21,7 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
   const [setsDone, setSetsDone] = useState(0);
   const [phase, setPhase] = useState<'idle' | 'work' | 'rest'>('idle');
   const [left, setLeft] = useState(0);
-  const [show, setShow] = useState(false);
+  const [started, setStarted] = useState(false);
   const [painOpen, setPainOpen] = useState(false);
   const [finished, setFinished] = useState(false);
   const total = useRef(0);
@@ -60,11 +62,48 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
   }
   function next() {
     if (i + 1 >= blocks.length) { finish(); return; }
-    setI(i + 1); setSetsDone(0); setPhase('idle'); setShow(false);
+    setI(i + 1); setSetsDone(0); setPhase('idle');
   }
   function finish() {
     update((x) => { dayLog(x, date).workout = { status: 'done', env: session!.env, short, sets: total.current, t: Date.now() }; });
     setFinished(true);
+  }
+
+  if (!started) {
+    const warm = blocks.filter((x) => x.kind === 'warm');
+    const main = blocks.filter((x) => x.kind === 'main');
+    const cool = blocks.filter((x) => x.kind === 'cool');
+    const run = session.run;
+    const he2 = t.he;
+    const rows: [string, string][] = [
+      ['⏱️', t(`כ-${session.minutes} דקות`, `About ${session.minutes} minutes`)],
+      ['📍', `${ENV_LABEL[session.env].icon} ${ENV_LABEL[session.env][t.lang]} · ${equipment(session.key, session.env)[t.lang]}`],
+      ['🔥', t(`חימום ${warm.length ? Math.max(1, Math.round(warm.reduce((x, w) => x + (w.sec ?? 30), 0) / 60)) : 0} דק׳ · ${main.length} תרגילים · שחרור ${Math.max(1, Math.round(cool.reduce((x, w) => x + (w.sec ?? 30) * (w.perSide ? 2 : 1), 0) / 60))} דק׳`, `Warm-up ${Math.max(1, Math.round(warm.reduce((x, w) => x + (w.sec ?? 30), 0) / 60))} min · ${main.length} exercises · cool-down ${Math.max(1, Math.round(cool.reduce((x, w) => x + (w.sec ?? 30) * (w.perSide ? 2 : 1), 0) / 60))} min`)],
+    ];
+    if (run) rows.push(['🏃', t(`${run.reps} סבבים: ${fmt(run.runSec)} ${run.ex === 'Step-up_with_Knee_Raise' ? 'עליות מדרגה' : run.ex === 'Recumbent_Bike' ? 'רכיבה' : 'ריצה קלה'} ו-${fmt(run.walkSec)} הליכה`, `${run.reps} rounds: ${fmt(run.runSec)} ${run.ex === 'Step-up_with_Knee_Raise' ? 'step-ups' : run.ex === 'Recumbent_Bike' ? 'cycling' : 'easy jog'} + ${fmt(run.walkSec)} walk`)]);
+    if (s.settings.showKcal) rows.push(['⚡', t(`שורף כ-${Math.round(workoutKcal(currentWeight(s), session.minutes) / 10) * 10} קק״ל`, `Burns ~${Math.round(workoutKcal(currentWeight(s), session.minutes) / 10) * 10} kcal`)]);
+    return (
+      <div className="player">
+        <div className="row-between">
+          <button className="icon-btn" onClick={() => go({ workout: undefined })} aria-label={t('סגירה', 'Close')}><Icon.close /></button>
+          <span className="tag lav">{short ? t('גרסת 10 דקות', '10-minute version') : session.easy ? t('גרסה מוקלת', 'Eased version') : t('אימון של היום', 'Today’s workout')}</span>
+          <span style={{ width: 44 }} />
+        </div>
+        <div className="stack-s">
+          <h1 className="t-title">{SESSION_TITLE[session.key][t.lang]}</h1>
+          <p className="t-callout muted">{SESSION_GOAL[session.key][t.lang]}</p>
+        </div>
+        <div className="card stack-s">
+          {rows.map(([e, x]) => <div key={e} className="row" style={{ alignItems: 'flex-start', gap: 12 }}><span aria-hidden>{e}</span><span className="t-callout">{x}</span></div>)}
+        </div>
+        <div className="card stack-s">
+          <div className="eyebrow">{t('התרגילים', 'Exercises')}</div>
+          {main.map((x, k) => <div key={k} className="row-between t-callout"><span>{EX[x.ex] ? (he2 ? EX[x.ex].he : EX[x.ex].en) : x.ex}</span><span className="muted num">{x.sec ? t(`${x.sets} סטים · ${x.sec} שנ׳`, `${x.sets} sets · ${x.sec}s`) : t(`${x.sets} סטים · ${x.reps} חזרות`, `${x.sets} sets · ${x.reps} reps`)}</span></div>)}
+        </div>
+        <p className="t-foot">{t('מסמנים ✓ אחרי כל סט, וטיימר המנוחה מתחיל לבד. משקל קל שמרגיש נוח הוא בדיוק המשקל הנכון.', 'Tap ✓ after each set and the rest timer starts by itself. A light weight that feels comfortable is exactly right.', 'מסמנים ✓ אחרי כל סט, וטיימר המנוחה מתחיל לבד. משקל קל שמרגיש נוח הוא בדיוק המשקל הנכון.')}</p>
+        <button className="btn btn-primary btn-lg btn-block" style={{ marginTop: 'auto' }} onClick={() => { unlockAudio(); setStarted(true); }}>▶ {t('יאללה, מתחילים', 'Let’s go')}</button>
+      </div>
+    );
   }
 
   const ex = EX[b.ex];
@@ -72,8 +111,8 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
   const kindLabel = { warm: t('חימום', 'Warm-up'), main: t('אימון', 'Workout'), cool: t('שחרור', 'Cool-down'), run: t('הליכה-ריצה', 'Walk-run') }[b.kind];
   const amount = b.kind === 'run'
     ? t(`${b.sets} סבבים: ${fmt(b.sec!)} ${b.ex === 'Recumbent_Bike' ? 'רכיבה' : b.ex === 'Step-up_with_Knee_Raise' ? 'עליות מדרגה' : 'ריצה קלה'} + ${fmt(b.rest)} הליכה`, `${b.sets} rounds: ${fmt(b.sec!)} ${b.ex === 'Recumbent_Bike' ? 'cycling' : b.ex === 'Step-up_with_Knee_Raise' ? 'step-ups' : 'easy jog'} + ${fmt(b.rest)} walk`)
-    : b.sec ? `${b.sets > 1 ? `${b.sets} × ` : ''}${b.sec >= 60 ? fmt(b.sec) : `${b.sec} ${t('שנ׳', 's')}`}${b.perSide ? t(' לכל צד', ' each side') : ''}`
-      : `${b.sets} × ${b.reps}${b.perSide ? t(' לכל צד', ' each side') : ''}`;
+    : b.sec ? `${b.sets > 1 ? t(`${b.sets} סטים · `, `${b.sets} sets · `) : ''}${b.sec >= 60 ? fmt(b.sec) : `${b.sec} ${t('שנ׳', 's')}`}${b.perSide ? t(' לכל צד', ' each side') : ''}`
+      : t(`${b.sets} סטים · ${b.reps} חזרות`, `${b.sets} sets · ${b.reps} reps`) + (b.perSide ? t(' לכל צד', ' each side') : '');
 
   if (finished) {
     return (
@@ -101,15 +140,15 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
         <div className="t-title3 num" style={{ color: 'var(--primary)' }}>{amount}</div>
       </div>
 
-      {ex && (show ? (
+      {ex && (
         <div className="stack-s">
           <div className="row" style={{ gap: 8 }}>
-            <img className="ex-img" src={`${import.meta.env.BASE_URL}ex/${ex.id}/0.jpg`} alt="" style={{ width: '50%' }} />
+            <img className="ex-img" src={`${import.meta.env.BASE_URL}ex/${ex.id}/0.jpg`} alt={he ? ex.he : ex.en} style={{ width: '50%' }} />
             <img className="ex-img" src={`${import.meta.env.BASE_URL}ex/${ex.id}/1.jpg`} alt="" style={{ width: '50%' }} />
           </div>
           <ol className="t-callout" style={{ margin: 0, paddingInlineStart: 20 }}>{(he ? ex.cueHe : ex.cueEn).map((c) => <li key={c}>{c}</li>)}</ol>
         </div>
-      ) : <button className="link" onClick={() => setShow(true)}>{t('הראי לי איך', 'Show me how', 'הראה לי איך')}</button>)}
+      )}
 
       <div className="card center stack" style={{ marginTop: 'auto' }}>
         {phase === 'rest' && <><div className="eyebrow">{b.kind === 'run' ? t('הליכה', 'Walk') : t('מנוחה', 'Rest')}</div><div className="timer">{fmt(left)}</div>

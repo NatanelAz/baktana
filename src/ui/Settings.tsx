@@ -4,6 +4,7 @@ import { useT, PageHead, Seg, Switch, DayPicker, Stepper, Sheet, toast, Disclaim
 import { cloudEnabled, getUser, onUser, signIn, signOut, onStatus, type SyncStatus } from '../sync';
 import { FOODS, type Food, type Kosher, type Dept, DEPT_LABEL, DEPT_ORDER } from '../data/foods';
 import { InstallGuide } from './Onboarding';
+import { CalendarSheet } from './CalendarSheet';
 import { EventsEditor } from './EventsEditor';
 import { exportCSV, Report } from './Report';
 import { enablePush, pushSupported } from '../push';
@@ -18,7 +19,7 @@ export function Settings() {
   const st = s.settings;
   const [user, setUser] = useState(getUser());
   const [sync, setSync] = useState<SyncStatus>('off');
-  const [sheet, setSheet] = useState<null | 'dislikes' | 'install' | 'food' | 'meal' | 'profile' | 'report'>(null);
+  const [sheet, setSheet] = useState<null | 'dislikes' | 'install' | 'food' | 'meal' | 'profile' | 'report' | 'cal'>(null);
   useEffect(() => onUser(setUser), []);
   useEffect(() => onStatus(setSync), []);
   const set = <K extends keyof typeof st>(k: K, v: (typeof st)[K]) => update((d) => { d.settings[k] = v; });
@@ -57,7 +58,9 @@ export function Settings() {
 
       <Group title={t('אוכל', 'Food')}>
         <button className="row-btn" onClick={() => setSheet('dislikes')}><div className="grow"><div className="lbl">{t('מאכלים שאני לא אוכלת', 'Foods I don’t eat', 'מאכלים שאני לא אוכל')}</div><div className="t-foot">{st.dislikes.length ? st.dislikes.map((id) => allFoods(s)[id]?.[t.lang === 'he' ? 'he' : 'en']).join(', ') : t('אין', 'None')}</div></div><Icon.chev /></button>
-        <Row label={t('הצגת קלוריות', 'Show calories')} hint={t('מספרים קטנים ליד ארוחות ויעדים. אפשר לכבות ולהסתפק ב-✓', 'Small numbers next to meals and goals. Turn off to use ✓ only')} inline><Switch on={st.showKcal} onChange={(v) => set('showKcal', v)} label="kcal" /></Row>
+        <Row label={t('הצגת קלוריות וערכים תזונתיים', 'Show calories & nutrients')} hint={t('מספרים קטנים ליד ארוחות ויעדים. אפשר לכבות ולהסתפק ב-✓', 'Small numbers next to meals and goals. Turn off to use ✓ only')} inline><Switch on={st.showKcal} onChange={(v) => set('showKcal', v)} label="kcal" /></Row>
+        <Row label={t('חלבון (גרם לכל ק״ג ממשקל היעד)', 'Protein (g per kg goal weight)')} hint={t('מומלץ 1.6. טווח מקובל בזמן ירידה במשקל: 1.2–2.2', 'Recommended 1.6. Usual range while dieting: 1.2–2.2')}><Stepper value={st.proteinPerKg} onChange={(v) => set('proteinPerKg', v)} min={1.2} max={2.2} step={0.1} fmt={(v) => v.toFixed(1)} /></Row>
+        <Row label={t('שומן (% מהקלוריות)', 'Fat (% of calories)')} hint={t('מומלץ 30%. טווח מקובל: 20–35%. הפחמימות מתעדכנות לבד', 'Recommended 30%. Usual range 20–35%. Carbs adjust automatically')}><Stepper value={st.fatPct} onChange={(v) => set('fatPct', v)} min={20} max={35} step={5} unit="%" /></Row>
         <Row label={t('כוסות קפה ביום', 'Coffees per day')}><Stepper value={st.coffeeCups} onChange={(v) => set('coffeeCups', v)} min={0} max={5} /></Row>
         <Row label={t('קפה עם חלב', 'Coffee with milk')} inline><Switch on={st.coffeeMilk} onChange={(v) => set('coffeeMilk', v)} label="milk" /></Row>
         <Row label={t('גודל הכוס הרגיל', 'Usual cup size')}><Seg value={st.coffeeSize} onChange={(v) => set('coffeeSize', v)} options={[{ v: 'small', label: t('מעט חלב', 'Splash') }, { v: 'regular', label: t('הפוך', 'Latte') }, { v: 'large', label: t('הפוך גדול', 'Large latte') }]} /></Row>
@@ -92,6 +95,10 @@ export function Settings() {
         <button className="row-btn" onClick={() => setSheet('install')}><div className="grow lbl">{t('איך מתקינים על iPhone', 'How to install on iPhone')}</div><Icon.chev /></button>
       </Group>
 
+      <Group title={t('לוח שנה', 'Calendar')}>
+        <button className="row-btn" onClick={() => setSheet('cal')}><div className="grow"><div className="lbl">📅 {t('הוספה ללוח השנה', 'Add to calendar')}</div><div className="t-foot">{t('אפל, Google, Outlook ועוד', 'Apple, Google, Outlook and more')}</div></div><Icon.chev /></button>
+      </Group>
+
       <Group title={t('ייצוא נתונים', 'Export data')}>
         <div className="row wrap"><button className="btn btn-secondary grow" onClick={() => setSheet('report')}>📄 {t('דוח (PDF)', 'Report (PDF)')}</button><button className="btn btn-secondary grow" onClick={() => exportCSV(s)}>📊 CSV</button></div>
       </Group>
@@ -105,6 +112,7 @@ export function Settings() {
       <FoodSheet open={sheet === 'food'} onClose={() => setSheet(null)} />
       <MealSheetCustom open={sheet === 'meal'} onClose={() => setSheet(null)} />
       <ProfileSheet open={sheet === 'profile'} onClose={() => setSheet(null)} />
+      <CalendarSheet open={sheet === 'cal'} onClose={() => setSheet(null)} />
     </div>
   );
 }
@@ -139,7 +147,7 @@ function DislikesSheet({ open, onClose }: { open: boolean; onClose: () => void }
 
 function FoodSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT();
-  const [f, setF] = useState({ name: '', kosher: 'parve' as Kosher, dept: 'other' as Dept, kcal: '', p: '', c: '', fat: '' });
+  const [f, setF] = useState({ name: '', kosher: 'parve' as Kosher, dept: 'other' as Dept, kcal: '', p: '', c: '', fat: '', fib: '', fs: '' });
   const ok = f.name.trim() && +f.kcal > 0;
   return (
     <Sheet open={open} onClose={onClose} title={t('מאכל חדש', 'New food')}>
@@ -148,12 +156,12 @@ function FoodSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Seg value={f.kosher} onChange={(v) => setF({ ...f, kosher: v })} options={[{ v: 'meat', label: t('בשרי', 'Meat') }, { v: 'dairy', label: t('חלבי', 'Dairy') }, { v: 'parve', label: t('פרווה', 'Parve') }]} />
         <select className="input" value={f.dept} onChange={(e) => setF({ ...f, dept: e.target.value as Dept })}>{DEPT_ORDER.map((d) => <option key={d} value={d}>{DEPT_LABEL[d][t.lang]}</option>)}</select>
         <p className="t-foot">{t('ערכים ל-100 גרם (מופיעים על האריזה):', 'Values per 100 g (from the label):')}</p>
-        <div className="row">{([['kcal', t('קלוריות', 'kcal')], ['p', t('חלבון', 'Protein')], ['c', t('פחמימה', 'Carbs')], ['fat', t('שומן', 'Fat')]] as const).map(([k, l]) => (
-          <label key={k} className="field grow"><span className="label">{l}</span><input className="input num" inputMode="decimal" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+        <div className="row wrap">{([['kcal', t('קלוריות', 'kcal')], ['p', t('חלבון', 'Protein')], ['c', t('פחמימה', 'Carbs')], ['fat', t('שומן', 'Fat')], ['fib', t('סיבים', 'Fibre')], ['fs', t('סוכר מוסף', 'Added sugar')]] as const).map(([k, l]) => (
+          <label key={k} className="field grow" style={{ minWidth: '30%' }}><span className="label">{l}</span><input className="input num" inputMode="decimal" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
         ))}</div>
         <button className="btn btn-primary btn-block" disabled={!ok} onClick={() => {
-          const food: Food = { id: 'u_' + Date.now().toString(36), he: f.name.trim(), en: f.name.trim(), kosher: f.kosher, dept: f.dept, role: 'other', kcal: +f.kcal, p: +f.p || 0, c: +f.c || 0, f: +f.fat || 0, custom: true };
-          update((d) => { d.custom.foods.push(food); }); toast(t('נוסף ✓', 'Added ✓')); onClose(); setF({ ...f, name: '', kcal: '', p: '', c: '', fat: '' });
+          const food: Food = { id: 'u_' + Date.now().toString(36), he: f.name.trim(), en: f.name.trim(), kosher: f.kosher, dept: f.dept, role: 'other', kcal: +f.kcal, p: +f.p || 0, c: +f.c || 0, f: +f.fat || 0, fib: +f.fib || 0, fs: +f.fs || 0, custom: true };
+          update((d) => { d.custom.foods.push(food); }); toast(t('נוסף ✓', 'Added ✓')); onClose(); setF({ ...f, name: '', kcal: '', p: '', c: '', fat: '', fib: '', fs: '' });
         }}>{t('שמירה', 'Save')}</button>
       </div>
     </Sheet>

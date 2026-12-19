@@ -9,10 +9,10 @@ import type { State } from '../types';
 /** CSV with one row per day – easy to open in Excel / Google Sheets. */
 export function exportCSV(s: State) {
   const start = s.profile!.startDate; const end = today();
-  const rows = [['date', 'planned_kcal', 'eaten_kcal', 'protein_g', 'carbs_g', 'fat_g', 'workout', 'mood_1_5', 'weight_kg']];
+  const rows = [['date', 'planned_kcal', 'eaten_kcal', 'protein_g', 'carbs_g', 'fat_g', 'fibre_g', 'added_sugar_g', 'workout', 'mood_1_5', 'weight_kg']];
   for (let d = start; d <= end; d = addDays(d, 1)) {
     const p = planDay(s, d); const c = s.log[d] ? consumed(s, d, p) : null;
-    rows.push([d, String(p.target), c ? String(Math.round(c.kcal)) : '', c ? String(Math.round(c.p)) : '', c ? String(Math.round(c.c)) : '', c ? String(Math.round(c.f)) : '',
+    rows.push([d, String(p.target), c ? String(Math.round(c.kcal)) : '', c ? String(Math.round(c.p)) : '', c ? String(Math.round(c.c)) : '', c ? String(Math.round(c.f)) : '', c ? String(Math.round(c.fib)) : '', c ? String(Math.round(c.fs)) : '',
       s.log[d]?.workout ? `${s.log[d]!.workout!.env}${s.log[d]!.workout!.short ? '-10min' : ''}` : '', String(s.log[d]?.mood ?? ''), String(s.weights.find((w) => w.date === d)?.kg ?? '')]);
   }
   const csv = '\uFEFF' + rows.map((r) => r.join(',')).join('\n');

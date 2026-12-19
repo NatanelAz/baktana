@@ -8,7 +8,7 @@ const KEY = 'baktana:v1';
 export const DEFAULT_SETTINGS: Settings = {
   lang: 'he', theme: 'auto', meatDairyWaitH: 3, planningDay: 4, cookDays: [0, 3], treatDay: 5, eatOutDay: 4,
   workoutDays: [0, 2, 3], dislikes: [], favorites: [], coffeeCups: 2, coffeeMilk: true, coffeeSize: 'regular',
-  notifyTime: '08:00', notifyOn: false, useBoxes: false, lightWeeksPerPhase: 1, holidaysOn: true, defaultEnv: 'gym', showKcal: true,
+  notifyTime: '08:00', notifyOn: false, useBoxes: false, lightWeeksPerPhase: 1, holidaysOn: true, defaultEnv: 'gym', showKcal: true, proteinPerKg: 1.6, fatPct: 30, workoutTime: '18:30',
 };
 
 export const emptyState = (): State => ({

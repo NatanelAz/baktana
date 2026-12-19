@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { update, useState$ } from '../store';
-import { useT, PageHead, Seg, toast, Icon, FACES, Stepper, Kcal } from './kit';
+import { useT, PageHead, Seg, toast, Icon, FACES, Stepper, Kcal, NutriBars } from './kit';
 import { addDays, fmtDate, today, weekStart, type ISO } from '../logic/dates';
 import { weekSummary, weeklyWeights, trend } from '../logic/summary';
-import { currentWeight, goalMeter, weekTargets } from '../logic/plan';
+import { currentWeight, goalMeter, weekTargets, consumed, planDay } from '../logic/plan';
+import { weekDays } from '../logic/dates';
+import { ZERO, addM, mulM } from '../logic/nutrition';
 import { MiniChart } from './Charts';
 import { exportCSV, Report } from './Report';
 import type { State } from '../types';
@@ -67,7 +69,14 @@ export function Progress() {
         </div>
         {s.profile?.planType !== 'workout' && sum.daysLogged > 0 && (() => {
           const tg = weekTargets(s, ws); const avgT = Object.values(tg).reduce((a, b) => a + b, 0) / 7;
-          return <div className="row"><span className="t-foot">{t('ממוצע יומי:', 'Daily average:')}</span><Kcal v={sum.kcal / sum.daysLogged} /><span className="t-foot">·</span><Kcal v={avgT} prefix={t('יעד: כ-', 'target ~')} /></div>;
+          const days = weekDays(ws).filter((d) => s.log[d]);
+          const avg = mulM(days.reduce((acc, d) => addM(acc, consumed(s, d)), ZERO), 1 / days.length);
+          const avgTg = mulM(days.reduce((acc, d) => { const T = planDay(s, d).targets; return addM(acc, { kcal: T.kcal, p: T.p, c: T.c, f: T.f, fib: T.fib, fs: T.fs }); }, ZERO), 1 / days.length);
+          const r = { p: Math.round(avgTg.p), c: Math.round(avgTg.c), f: Math.round(avgTg.f), fib: Math.round(avgTg.fib), fs: Math.round(avgTg.fs) };
+          return (<div className="stack-s">
+            <div className="row"><span className="t-foot">{t('ממוצע יומי:', 'Daily average:')}</span><Kcal v={sum.kcal / sum.daysLogged} /><span className="t-foot">·</span><Kcal v={avgT} prefix={t('יעד: כ-', 'target ~')} /></div>
+            {s.settings.showKcal && <NutriBars eaten={avg} T={r} />}
+          </div>);
         })()}
         <WhatImproved s={s} sum={sum} />
       </section>

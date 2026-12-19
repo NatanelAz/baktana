@@ -134,6 +134,39 @@ export function Kcal({ v, prefix, className = '' }: { v: number; prefix?: string
   return <span className={`kcal ${className}`}>{prefix}{Math.round(v / 10) * 10} {t('קק״ל', 'kcal')}</span>;
 }
 
+/** "ח׳ 35 · פ׳ 40 · ש׳ 12 גרם" – protein / carbs / fat in grams. */
+export function MacroLine({ m }: { m: { p: number; c: number; f: number } }) {
+  const show = useStore((s) => s.settings.showKcal);
+  const t = useT();
+  if (!show) return null;
+  const r = (x: number) => Math.round(x);
+  return <span className="kcal">{t(`חלבון ${r(m.p)} · פחמ׳ ${r(m.c)} · שומן ${r(m.f)} גרם`, `P ${r(m.p)} · C ${r(m.c)} · F ${r(m.f)} g`)}</span>;
+}
+
+/** Five slim bars: protein, carbs, fat vs target; fibre (at least) and free sugar (at most). */
+export function NutriBars({ eaten, T, compact }: { eaten: { p: number; c: number; f: number; fib: number; fs: number }; T: { p: number; c: number; f: number; fib: number; fs: number }; compact?: boolean }) {
+  const t = useT();
+  const rows: [string, number, number, 'target' | 'min' | 'max'][] = [
+    [t('חלבון', 'Protein'), eaten.p, T.p, 'target'], [t('פחמימות', 'Carbs'), eaten.c, T.c, 'target'], [t('שומן', 'Fat'), eaten.f, T.f, 'target'],
+    [t('סיבים', 'Fibre'), eaten.fib, T.fib, 'min'], [t('סוכר מוסף', 'Added sugar'), eaten.fs, T.fs, 'max'],
+  ];
+  return (
+    <div className="nutri">
+      {rows.map(([label, v, tg, kind]) => {
+        const over = kind === 'max' ? v > tg : kind === 'target' ? v > tg * 1.15 : false;
+        const met = kind === 'min' && v >= tg;
+        return (
+          <div key={label} className="nutri-row">
+            <span className="nutri-label">{label}</span>
+            <div className={`bar thin ${over ? 'warn' : met ? 'ok' : ''}`}><i style={{ width: `${Math.min(100, (v / Math.max(tg, 1)) * 100)}%` }} /></div>
+            <span className="nutri-val num">{compact ? t(`${Math.round(v)} ג׳`, `${Math.round(v)} g`) : kind === 'min' ? t(`${Math.round(v)} (יעד ${tg}+)`, `${Math.round(v)} (goal ${tg}+)`) : kind === 'max' ? t(`${Math.round(v)} (עד ${tg})`, `${Math.round(v)} (max ${tg})`) : t(`${Math.round(v)} מתוך ${tg}`, `${Math.round(v)} of ${tg}`)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ReadMore({ children, label }: { children: ReactNode; label?: string }) {
   const t = useT();
   return <details className="more"><summary>{label ?? t('קרא עוד…', 'Read more…')}</summary>{children}</details>;

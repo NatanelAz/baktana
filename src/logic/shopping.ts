@@ -28,8 +28,8 @@ export function dishesForWeek(s: State, ws: ISO, fromToday = true): DishLine[] {
     if (fromToday && d < t) continue;
     const p = planDay(s, d);
     for (const m of p.meals) {
-      if (!m.meal.items.length) continue;
-      add(m.meal.id, lang === 'he' ? m.meal.he : m.meal.en, m.meal.items, m.scale);
+      if (!m.items.length) continue;
+      add(m.meal.id, lang === 'he' ? m.meal.he : m.meal.en, m.items, 1);
     }
     const sn = SNACKS.find((x) => x.id === p.snackId);
     if (sn) add('snacks', lang === 'he' ? 'חטיפים יומיים' : 'Daily snacks', sn.items, 1);

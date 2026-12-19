@@ -17,6 +17,21 @@ export const SESSION_TITLE: Record<SessionKey, { he: string; en: string }> = {
   C: { he: 'הליכה-ריצה וחיזוק לריצה', en: 'Walk-run & running strength' },
   W: { he: 'הליכה נמרצת', en: 'Brisk walk' },
 };
+/** Why this session – shown on the intro screen. */
+export const SESSION_GOAL: Record<SessionKey, { he: string; en: string }> = {
+  A: { he: 'לחזק רגליים, ישבן ומרכז הגוף. ישבן וירכיים חזקים מגינים על הברכיים בריצה ומעלים את קצב שריפת הקלוריות גם במנוחה.', en: 'Strengthen legs, glutes and core. Strong hips and thighs protect your knees when running and raise calorie burn even at rest.' },
+  B: { he: 'לחזק גב, חזה, כתפיים ומרכז הגוף: יציבה טובה יותר, פחות כאבי גב ותנועה קלה יותר ביום-יום.', en: 'Strengthen back, chest, shoulders and core: better posture, fewer back aches, easier everyday movement.' },
+  C: { he: 'לבנות סיבולת בהדרגה עם הליכה וריצה לסירוגין, ולחזק את מה שמגן מפציעות ריצה: ישבן, שוקיים ומרכז הגוף.', en: 'Build endurance gradually with walk-run intervals, and strengthen what prevents running injuries: glutes, calves and core.' },
+  W: { he: 'הליכה נמרצת: שורפת קלוריות, משפרת סיבולת ומצב רוח, בלי עומס על המפרקים.', en: 'A brisk walk: burns calories, builds stamina and lifts your mood, easy on the joints.' },
+};
+export function equipment(key: SessionKey, env: Env): { he: string; en: string } {
+  if (env === 'gym') return { he: 'מכשירים בחדר הכושר ומזרן', en: 'Gym machines and a mat' };
+  if (env === 'outside') return key === 'B' ? { he: 'נעליים נוחות ומתקן מקבילים או ספסל בפארק', en: 'Comfortable shoes and park bars or a bench' } : { he: 'נעליים נוחות, ספסל או מדרגה', en: 'Comfortable shoes, a bench or a step' };
+  if (key === 'A') return { he: 'גומייה, משקולת קלה, מדרגה יציבה ומזרן', en: 'A band, a light dumbbell, a sturdy step and a mat' };
+  if (key === 'B') return { he: 'גומייה, משקולת קלה, מקבילים או משטח גבוה, מזרן', en: 'A band, a light dumbbell, parallel bars or a high surface, a mat' };
+  return { he: 'מדרגה יציבה, גומייה ומזרן', en: 'A sturdy step, a band and a mat' };
+}
+
 export const ENV_LABEL: Record<Env, { he: string; en: string; icon: string }> = {
   gym: { he: 'חדר כושר', en: 'Gym', icon: '🏋️' },
   home: { he: 'בית', en: 'Home', icon: '🏠' },

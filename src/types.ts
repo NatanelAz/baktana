@@ -36,7 +36,10 @@ export interface Settings {
   lightWeeksPerPhase: 1 | 2;
   holidaysOn: boolean;
   defaultEnv: Env;
-  showKcal: boolean;      // small calorie labels next to meals and goals
+  showKcal: boolean;
+  proteinPerKg: number;   // g protein per kg goal weight (default 1.6)
+  fatPct: number;
+  workoutTime: string;    // "18:30" – used for calendar export         // % of calories from fat (default 30)      // small calorie labels next to meals and goals
 }
 
 export interface CalEvent { id: string; start: ISO; end: ISO; label: string }
