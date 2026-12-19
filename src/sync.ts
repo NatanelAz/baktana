@@ -10,7 +10,7 @@ import {
   arrayUnion, serverTimestamp, type Firestore, deleteField,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config';
-import { fromChunks, getState, onChange, setState, toChunks } from './store';
+import { fromChunks, getState, onChange, setState, toChunks, emptyState } from './store';
 
 export const cloudEnabled = !!firebaseConfig;
 let app: FirebaseApp | undefined, auth: Auth | undefined, db: Firestore | undefined;
@@ -20,6 +20,7 @@ export const getUser = () => user;
 export function onUser(cb: (u: User | null) => void) { userListeners.add(cb); cb(user); return () => { userListeners.delete(cb); }; }
 
 const META_KEY = 'baktana:syncmeta';
+const OWNER_KEY = 'baktana:owner';
 type Meta = Record<string, { h: string; t: number }>;
 const loadMeta = (): Meta => { try { return JSON.parse(localStorage.getItem(META_KEY) || '{}'); } catch { return {}; } };
 let meta: Meta = loadMeta();
@@ -41,8 +42,15 @@ export function initCloud() {
   getRedirectResult(auth).catch(() => undefined);
   let unsub: (() => void) | undefined;
   onAuthStateChanged(auth, (u) => {
-    user = u; userListeners.forEach((l) => l(u));
     unsub?.(); unsub = undefined;
+    // Each Google account owns its own data. If this phone holds another account's data, start clean
+    // (that data is safe in the other account's cloud). Data made before any sign-in is adopted by the first account.
+    if (u) {
+      const owner = localStorage.getItem(OWNER_KEY);
+      if (owner && owner !== u.uid) clearLocal();
+      try { localStorage.setItem(OWNER_KEY, u.uid); } catch { /* ignore */ }
+    }
+    user = u; userListeners.forEach((l) => l(u));
     if (u) unsub = startSync(u.uid);
     else setStatus('off');
   });
@@ -64,7 +72,19 @@ export async function signIn() {
     } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') throw e;
   }
 }
-export async function signOut() { if (auth) await fbSignOut(auth); }
+/** Wipe this phone's copy (keeps the "already saw the welcome/install guide" flags). */
+function clearLocal() {
+  const seen = getState().seen;
+  meta = {}; saveMeta();
+  setState({ ...emptyState(), seen: { welcome: seen.welcome, install: seen.install } }, { silent: true });
+}
+/** Sign out and remove this account's data from the phone, so the next person starts fresh. Their data stays in the cloud. */
+export async function signOut() {
+  if (!auth) return;
+  await fbSignOut(auth);
+  clearLocal();
+  try { localStorage.removeItem(OWNER_KEY); } catch { /* ignore */ }
+}
 
 function startSync(uid: string) {
   if (!db) return;

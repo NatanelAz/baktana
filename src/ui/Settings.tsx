@@ -84,7 +84,7 @@ export function Settings() {
         {cloudEnabled ? (user ? (
           <>
             <Row label={user.displayName ?? user.email ?? ''} hint={{ off: t('לא מסונכרן', 'Not synced'), syncing: t('מסנכרן…', 'Syncing…'), synced: t('מסונכרן ✓', 'Synced ✓'), offline: t('בלי אינטרנט: הכל נשמר בטלפון ויסתנכרן אחר כך', 'Offline: saved on the phone, will sync later') }[sync]} inline>
-              <button className="btn btn-secondary" onClick={() => signOut()}>{t('התנתקות', 'Sign out')}</button></Row>
+              <button className="btn btn-secondary" onClick={() => { if (window.confirm(t('להתנתק? הנתונים שמורים בחשבון ויחזרו בהתחברות הבאה. מהטלפון הזה הם יוסרו, כדי שמישהו אחר יוכל להתחבר עם חשבון משלו.', 'Sign out? Your data is saved in your account and returns when you sign in again. It will be removed from this phone so someone else can sign in with their own account.'))) signOut(); }}>{t('התנתקות', 'Sign out')}</button></Row>
           </>
         ) : <button className="btn btn-primary btn-block" onClick={() => signIn().catch(() => toast(t('ההתחברות נכשלה', 'Sign-in failed')))}>{t('התחברות עם Google', 'Sign in with Google')}</button>)
           : <p className="t-foot">{t('הסנכרון לענן עוד לא הוגדר. הנתונים שמורים בטלפון.', 'Cloud sync not configured yet. Data is stored on this phone.')}</p>}
