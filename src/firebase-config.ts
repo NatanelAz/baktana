@@ -11,4 +11,4 @@ export const firebaseConfig: FirebaseOptions | null = {
 };
 
 // Public VAPID key for Web Push (the private key lives only in GitHub Secrets).
-export const VAPID_PUBLIC_KEY = '';
+export const VAPID_PUBLIC_KEY = 'BDHWllcHj6sxCAMVbYgKOwk0bvopZ3b57P-vsav16cJTndXpOi113L2M2725JfjPzdcSUTEtDa6l9DXD3lPNSKI';
