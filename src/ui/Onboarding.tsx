@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { update, useStore } from '../store';
 import { cloudEnabled, signIn } from '../sync';
-import { useT, Seg, Stepper, Switch, toast, Disclaimer } from './kit';
+import { useT, Seg, Stepper, Switch, toast, Disclaimer, ReadMore } from './kit';
 import { addDays, fmtDate, today, weekStart, diffDays } from '../logic/dates';
 import { safeGoalDate } from '../logic/plan';
 import { FOODS } from '../data/foods';
@@ -172,10 +172,22 @@ export function Setup() {
     // 4 – holidays & vacations
     <div className="stack" key="4">
       <h1 className="t-title">{t('חגים וחופשות', 'Holidays & vacations')}</h1>
-      <p className="muted">{t('בכל שלב של 12 שבועות יש שבוע קל (תחזוקה). האפליקציה מזיזה אותו כך שייפול על חג או חופשה, ולחופשה קצרה נותנת כמה ימים קלים.', 'Every 12-week phase has a light (maintenance) week. The app moves it onto a holiday or vacation; short trips get a few light days.')}</p>
+      <p className="muted">{t('לא חובה, אבל זה עושה הבדל גדול. דקה עכשיו חוסכת "נפילות" בהמשך.', 'Optional, but it makes a big difference. A minute now saves "slips" later.')}</p>
+      <div className="card stack-s">
+        <div className="t-head">{t('למה זה חשוב?', 'Why does it matter?')}</div>
+        {[
+          ['🌤️', t('בכל שלב של 12 שבועות יש שבוע קל: אוכלים ברמת תחזוקה, בלי גירעון. זה נותן לגוף ולראש הפסקה, ועוזר להתמיד לאורך זמן.', 'Each 12-week phase has a light week at maintenance calories, with no deficit. Body and mind get a break, which helps you stick with it.')],
+          ['🗓️', t('כשהאפליקציה יודעת מראש על חג או חופשה, היא מזיזה את השבוע הקל בדיוק לשם. אוכלים בחג בלי רגשות אשם, וזה חלק מהתוכנית, לא "חריגה".', 'If the app knows about a holiday or trip in advance, it moves the light week right onto it. You enjoy the holiday guilt-free, as part of the plan, not a "slip".')],
+          ['🧳', t('חופשה קצרה (עד 4 ימים) מקבלת כמה ימים קלים, והשבוע הקל נשאר במקומו.', 'A short trip (up to 4 days) gets a few light days, and the light week stays where it is.')],
+          ['🏃', t('האימונים ממשיכים להתקדם כרגיל גם בשבוע הקל, ואפשר להחליף ל"בחוץ" או "בית" כשאין חדר כושר.', 'Workouts keep progressing during the light week too. Switch to "outside" or "home" when there’s no gym.')],
+        ].map(([e, x]) => <div key={e} className="row" style={{ alignItems: 'flex-start', gap: 12 }}><span aria-hidden>{e}</span><span className="t-callout">{x}</span></div>)}
+        <ReadMore label={t('ומה ההשפעה על תאריך היעד?', 'And the effect on the goal date?')}>
+          <p>{t('השבוע הקל כבר מחושב בתאריך היעד הבטוח, כך שהוא לא "מאחר" אותך. בלי לסמן מראש, השבוע הקל ייפול בשבוע 7 של כל שלב, והחג עלול לבוא דווקא בשבוע של גירעון. אפשר להוסיף ולשנות חופשות בכל זמן בהגדרות.', 'The light week is already built into the safe goal date, so it doesn’t delay you. If you don’t mark anything, it falls in week 7 of each phase, and a holiday might land in a deficit week instead. You can add or change trips anytime in Settings.')}</p>
+        </ReadMore>
+      </div>
       <div className="card set-row"><div><div className="lbl">{t('להוסיף חגים אוטומטית', 'Add Jewish holidays automatically')}</div><div className="hint">{t('פסח, סוכות, ראש השנה, שבועות ופורים', 'Passover, Sukkot, Rosh Hashana, Shavuot, Purim')}</div></div>
         <Switch on={holidaysOn} onChange={(v) => update((d) => { d.settings.holidaysOn = v; })} label="holidays" /></div>
-      <EventsEditor />
+      <EventsEditor rangeEnd={tooFast ? safe : goalDate} />
       <Disclaimer />
     </div>,
   ];
