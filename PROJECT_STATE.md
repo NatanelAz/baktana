@@ -8,11 +8,11 @@
 
 **חסר רק חיבור לשירותים החיצוניים, שתלוי בצעדים ידניים** (ראו `GUIDE.md`):
 1. ✅ `firebaseConfig` הוכנס (פרויקט `baktana-cd90a`).
-2. כללי אבטחה (`firestore.rules`) → להדביק ב-Firebase console.
-3. GitHub Secrets: `FIREBASE_SERVICE_ACCOUNT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, והמפתח הציבורי גם ב-`src/firebase-config.ts`.
-4. לאשר את הדומיין `natanelaz.github.io` ב-Firebase Authentication → Authorized domains.
+2. כללי אבטחה (`firestore.rules`) → להדביק ב-Firebase console (לאמת שבוצע).
+3. ✅ GitHub Secrets הוגדרו (לפי המשתמש), ומפתח VAPID הציבורי הוכנס ל-`src/firebase-config.ts` (20.12.2026).
+4. ✅ הדומיין `natanelaz.github.io` אושר ב-Authentication.
 
-עד שהשלבים האלה בוצעו, האפליקציה עובדת במצב "מקומי": הכל נשמר בטלפון, בלי סנכרון ובלי התראות.
+השלב הבא: בדיקה על iPhone אמיתי (התחברות, סנכרון, התראת בוקר).
 
 ## טכנולוגיה
 | נושא | בחירה |
@@ -64,7 +64,7 @@ firestore.rules
 
 ## הצעד הבא
 1. ✅ `firebaseConfig` הוכנס.
-2. שלב ב' ב-`GUIDE.md` (כללים, Secrets, VAPID).
+2. ✅ Secrets ו-VAPID. לוודא שהכללים פורסמו ושריצת Morning brief ירוקה.
 3. בדיקה על iPhone לפי הצ׳קליסט ב-`GUIDE.md`.
 
 ## אפשרויות עתידיות (לא עכשיו)
