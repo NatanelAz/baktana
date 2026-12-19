@@ -125,6 +125,15 @@ export function DayPicker({ value, onChange, multi = true, max }: { value: numbe
   );
 }
 
+/** Small calorie label (shown only if "Show calories" is on in Settings). */
+export function Kcal({ v, prefix, className = '' }: { v: number; prefix?: string; className?: string }) {
+  const show = useStore((s) => s.settings.showKcal);
+  const t = useT();
+  prefix ??= t('כ-', '~');
+  if (!show || !isFinite(v)) return null;
+  return <span className={`kcal ${className}`}>{prefix}{Math.round(v / 10) * 10} {t('קק״ל', 'kcal')}</span>;
+}
+
 export function ReadMore({ children, label }: { children: ReactNode; label?: string }) {
   const t = useT();
   return <details className="more"><summary>{label ?? t('קרא עוד…', 'Read more…')}</summary>{children}</details>;

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
-import { useT, PageHead, Seg, Bar, Sheet, KosherTag, toast, DayPicker, Switch, Icon } from './kit';
+import { useT, PageHead, Seg, Bar, Sheet, KosherTag, toast, DayPicker, Switch, Icon, Kcal } from './kit';
 import { addDays, DAY_EN, DAY_EN_SHORT, DAY_HE, DAY_HE_SHORT, dow, fmtDate, monthKey, today, weekDays, weekStart, fromISO, toISO, type ISO } from '../logic/dates';
 import {
   assignWeek, autoMenu, dayOnPlan, dayProgress, getWeek, isLightWeek, lightWeeksOfPhase, mealById, menuChosen, menuNeeded, phaseOf, planDay,
   selectableMeals, weekIndex, workoutDaysOf, PHASE_WEEKS, allFoods, holidayOn,
 } from '../logic/plan';
 import { kashrutWarnings } from '../logic/kashrut';
-import { mealKosher } from '../logic/nutrition';
+import { mealKosher, mealMacro } from '../logic/nutrition';
 import { SESSION_TITLE, ENV_LABEL } from '../logic/workouts';
 import { SLOT_NAME, mealDetail } from './Sheets';
 import { go, useNav } from './nav';
@@ -65,14 +65,14 @@ function DayView({ s, d, setD }: { s: State; d: ISO; setD: (d: ISO) => void }) {
       <div className="row-between">
         <button className="icon-btn" onClick={() => setD(addDays(d, -1))} aria-label={t('יום קודם', 'Previous day')}><span style={{ transform: t.he ? 'none' : 'scaleX(-1)', display: 'inline-flex' }}><Icon.chev /></span></button>
         <div className="center"><div className="t-head">{fmtDate(d, t.lang, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-          <div className="row" style={{ justifyContent: 'center' }}>{plan.light && <span className="tag light">{t('יום קל', 'Light day')}</span>}{plan.holiday && <span className="tag light">{plan.holiday}</span>}</div></div>
+          <div className="row" style={{ justifyContent: 'center' }}><Kcal v={plan.target} prefix={t('יעד: ', 'Target ')} />{plan.light && <span className="tag light">{t('יום קל', 'Light day')}</span>}{plan.holiday && <span className="tag light">{plan.holiday}</span>}</div></div>
         <button className="icon-btn" onClick={() => setD(addDays(d, 1))} aria-label={t('יום הבא', 'Next day')}><span style={{ transform: t.he ? 'scaleX(-1)' : 'none', display: 'inline-flex' }}><Icon.chev /></span></button>
       </div>
       {s.profile?.planType !== 'workout' && (
         <div className="card">
           {plan.meals.map((pm) => (
             <button key={pm.slot} className="row-btn" onClick={() => setSlot(pm.slot)}>
-              <div className="grow"><div className="eyebrow">{SLOT_NAME(t, pm.slot)}</div><div className="t-head">{t.he ? pm.meal.he : pm.meal.en}</div><div className="t-foot">{mealDetail(s, pm, t.lang)}</div></div>
+              <div className="grow"><div className="eyebrow">{SLOT_NAME(t, pm.slot)}</div><div className="t-head">{t.he ? pm.meal.he : pm.meal.en}</div><div className="t-foot">{mealDetail(s, pm, t.lang)}</div>{pm.meal.id !== 'skip' && <Kcal v={pm.macro.kcal} />}</div>
               <KosherTag k={pm.kosher} /><Icon.swap />
             </button>
           ))}
@@ -87,7 +87,7 @@ function DayView({ s, d, setD }: { s: State; d: ISO; setD: (d: ISO) => void }) {
         {slot && <div className="stack-s">
           {selectableMeals(s, slot).map((m) => (
             <button key={m.id} className="row-btn" onClick={() => { setMeal(slot, m.id); setSlot(null); toast(t('עודכן ✓', 'Updated ✓')); }}>
-              <div className="grow t-head">{t.he ? m.he : m.en}</div><KosherTag k={mealKosher(m, foods)} />
+              <div className="grow"><div className="t-head">{t.he ? m.he : m.en}</div><Kcal v={mealMacro(m, foods).kcal} /></div><KosherTag k={mealKosher(m, foods)} />
             </button>
           ))}
           {slot === 'breakfast' && <button className="row-btn" onClick={() => { setMeal('breakfast', 'skip'); setSlot(null); }}><div className="grow t-head">{t('בלי ארוחת בוקר', 'No breakfast')}</div></button>}
@@ -124,6 +124,7 @@ function WeekView({ s, onDay }: { s: State; onDay: (d: ISO) => void }) {
               <div className="grow">
                 {s.profile?.planType !== 'workout' && <div className="t-callout" style={{ lineHeight: 1.3 }}>{p.meals.filter((m) => m.meal.id !== 'skip').map((m) => (t.he ? m.meal.he : m.meal.en)).join(' · ')}</div>}
                 <div className="row wrap mt1">
+                  {s.profile?.planType !== 'workout' && <Kcal v={p.target} prefix={t('יעד: ', 'Target ')} />}
                   {wdays.has(d) && p.session && <span className="tag lav">🏃 {SESSION_TITLE[p.session.key][t.lang]}</span>}
                   {dow(d) === w.treatDay && <span className="tag light">🍰 {t('פינוק', 'Treat')}</span>}
                   {p.holiday && <span className="tag light">{p.holiday}</span>}
@@ -292,7 +293,7 @@ export function WeekPlanner({ ws, onDone }: { ws: ISO; onDone: () => void }) {
                   <div key={m.id} className="set-row">
                     <button className="grow" style={{ textAlign: 'start' }} onClick={() => add(m.id, 1)}>
                       <div className="lbl">{t.he ? m.he : m.en}</div>
-                      <div className="row hint"><KosherTag k={mealKosher(m, foods)} />{m.quick && <span>⚡ {t('מהיר', 'Quick')}</span>}{m.prep && <span>🍳 {t('מתאים לבישול מראש', 'Meal-prep friendly')}</span>}</div>
+                      <div className="row hint"><KosherTag k={mealKosher(m, foods)} />{m.quick && <span>⚡ {t('מהיר', 'Quick')}</span>}{m.prep && <span>🍳 {t('מתאים לבישול מראש', 'Meal-prep friendly')}</span>}<Kcal v={mealMacro(m, foods).kcal} /></div>
                     </button>
                     {n > 0 ? <div className="row"><button className="icon-btn" onClick={() => add(m.id, -1)} aria-label="−">−</button><span className="chip on" style={{ minHeight: 32 }}>×{n}</span></div>
                       : <button className="icon-btn" onClick={() => add(m.id, 1)} aria-label="+"><Icon.plus /></button>}

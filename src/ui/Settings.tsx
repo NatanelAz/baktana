@@ -57,6 +57,7 @@ export function Settings() {
 
       <Group title={t('אוכל', 'Food')}>
         <button className="row-btn" onClick={() => setSheet('dislikes')}><div className="grow"><div className="lbl">{t('מאכלים שאני לא אוכלת', 'Foods I don’t eat', 'מאכלים שאני לא אוכל')}</div><div className="t-foot">{st.dislikes.length ? st.dislikes.map((id) => allFoods(s)[id]?.[t.lang === 'he' ? 'he' : 'en']).join(', ') : t('אין', 'None')}</div></div><Icon.chev /></button>
+        <Row label={t('הצגת קלוריות', 'Show calories')} hint={t('מספרים קטנים ליד ארוחות ויעדים. אפשר לכבות ולהסתפק ב-✓', 'Small numbers next to meals and goals. Turn off to use ✓ only')} inline><Switch on={st.showKcal} onChange={(v) => set('showKcal', v)} label="kcal" /></Row>
         <Row label={t('כוסות קפה ביום', 'Coffees per day')}><Stepper value={st.coffeeCups} onChange={(v) => set('coffeeCups', v)} min={0} max={5} /></Row>
         <Row label={t('קפה עם חלב', 'Coffee with milk')} inline><Switch on={st.coffeeMilk} onChange={(v) => set('coffeeMilk', v)} label="milk" /></Row>
         <Row label={t('גודל הכוס הרגיל', 'Usual cup size')}><Seg value={st.coffeeSize} onChange={(v) => set('coffeeSize', v)} options={[{ v: 'small', label: t('מעט חלב', 'Splash') }, { v: 'regular', label: t('הפוך', 'Latte') }, { v: 'large', label: t('הפוך גדול', 'Large latte') }]} /></Row>

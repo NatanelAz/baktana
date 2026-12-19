@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
-import { useT, Sheet, Seg, KosherTag, ReadMore, toast, haptic } from './kit';
+import { useT, Sheet, Seg, KosherTag, ReadMore, toast, haptic, Kcal } from './kit';
 import { allFoods, getWeek, mealById, selectableMeals, type PlannedDay, type PlannedMeal } from '../logic/plan';
-import { foodAmount, EXTRA_KCAL, plateRecommendation, itemsMacro, proteinTarget, mealKosher } from '../logic/nutrition';
+import { foodAmount, foodMacro, EXTRA_KCAL, plateMacro, plateRecommendation, itemsMacro, proteinTarget, mealKosher } from '../logic/nutrition';
 import { EAT_OUT, HUNGRY, PLATE_CARB, PLATE_PROTEIN, PLATE_VEG, type Slot } from '../data/meals';
 import { type ISO, weekStart } from '../logic/dates';
 import type { PlateChoice, Size, State } from '../types';
@@ -69,6 +69,7 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
             <PlatePick title={t('פחמימה', 'Carbs')} hint={t(`${rec.carb} אגרוף`, `${rec.carb} fist`)} opts={PLATE_CARB} value={plate.carb} onChange={(v) => setPlate({ ...plate, carb: v })} />
             <PlatePick title={t('ירקות', 'Veggies')} hint={t('2 אגרופים, אפשר יותר', '2 fists, more is fine')} opts={PLATE_VEG} value={plate.veg} onChange={(v) => setPlate({ ...plate, veg: v })} />
             <div className="field"><span className="label">{t('גודל הצלחת', 'Plate size')}</span><SizeSeg value={plate.size} onChange={(v) => setPlate({ ...plate, size: v })} /></div>
+            <Kcal v={plateMacro(plate, pm.target, foods).kcal} prefix={t('הערכה: כ-', 'Estimate ~')} />
             <ReadMore label={t('איך מודדים עם היד?', 'How do hand portions work?')}>
               <ul><li>{t('כף יד (בלי אצבעות) = מנת חלבון, בעובי כף היד.', 'Palm (no fingers) = a protein portion, as thick as your palm.')}</li>
                 <li>{t('אגרוף = מנת פחמימה (אורז, פסטה, תפו״א).', 'Fist = a carb portion (rice, pasta, potatoes).')}</li>
@@ -81,7 +82,7 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
             <p className="muted">{t('איפה אוכלים? הערכה מוכנה בלחיצה אחת, והיא כבר בתוך התקציב השבועי.', 'Where are you eating? One tap, the estimate is already in the weekly budget.')}</p>
             <div className="stack-s">{EAT_OUT.map((o) => (
               <button key={o.id} className="row-btn" onClick={() => save({ outPreset: o.id }, t('בתיאבון! נרשם ✓', 'Enjoy! Logged ✓'))}>
-                <div className="grow t-head">{t.he ? o.he : o.en}</div><KosherTag k={o.kosher} />
+                <div className="grow"><div className="t-head">{t.he ? o.he : o.en}</div><Kcal v={o.kcal} /></div><KosherTag k={o.kosher} />
               </button>
             ))}</div>
           </>
@@ -90,10 +91,11 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
             {!pm.meal.fixed && pm.meal.id !== 'skip' && (
               <div className="card" style={{ background: 'var(--surface-2)', boxShadow: 'none' }}>
                 <ul className="stack-s" style={{ margin: 0, paddingInlineStart: 18 }}>
-                  {pm.meal.items.map(([id, g]) => foods[id] && <li key={id}>{foodAmount(foods[id], g * pm.scale, t.lang)}</li>)}
+                  {pm.meal.items.map(([id, g]) => foods[id] && <li key={id}>{foodAmount(foods[id], g * pm.scale, t.lang)} <Kcal v={foodMacro(foods[id], g * pm.scale).kcal} className="kcal-inline" /></li>)}
                 </ul>
               </div>
             )}
+            {pm.meal.id !== 'skip' && <Kcal v={pm.macro.kcal} prefix={t('סה״כ כ-', 'Total ~')} />}
             {pm.meal.fixed && <p className="muted">{mealDetail(s, pm, t.lang)}</p>}
             {pm.meal.prep && s.settings.useBoxes ? (
               <div className="field"><span className="label">{t('מהבישול: כמה קופסאות?', 'From meal prep: how many boxes?')}</span>
@@ -144,7 +146,7 @@ export function ExtraSheet({ date, open, onClose }: { date: ISO; open: boolean; 
             update((d) => { const l = dayLog(d, date); (l.extras ??= []).push({ size: o.v, kcal: EXTRA_KCAL[o.v], t: Date.now() }); });
             haptic(); toast(t('נרשם. השבוע יתאזן בשקט 💚', 'Noted. The week will quietly balance 💚')); onClose();
           }}>
-            <div className="grow"><div className="t-head">{o.label}</div><div className="t-foot">{o.ex}</div></div>
+            <div className="grow"><div className="t-head">{o.label}</div><div className="t-foot">{o.ex}</div><Kcal v={EXTRA_KCAL[o.v]} /></div>
           </button>
         ))}
       </div>
@@ -168,7 +170,7 @@ export function HungrySheet({ date, open, onClose }: { date: ISO; open: boolean;
             update((d) => { (dayLog(d, date).extras ??= []).push({ size: 'snack', kcal, label: h.id, t: Date.now() }); });
             toast(t('בתיאבון! נרשם ✓', 'Enjoy! Logged ✓')); onClose();
           }}>
-            <div className="grow t-head">{t.he ? h.he : h.en}</div><span className="t-foot">{t('אכלתי', 'Ate it')}</span>
+            <div className="grow"><div className="t-head">{t.he ? h.he : h.en}</div><Kcal v={itemsMacro(h.items, foods).kcal} /></div><span className="t-foot">{t('אכלתי', 'Ate it')}</span>
           </button>
         ))}
       </div>

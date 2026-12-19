@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
-import { useT, Check, Ring, PageHead, Faces, KosherTag, toast, Stepper, haptic } from './kit';
+import { useT, Check, Ring, PageHead, Faces, KosherTag, toast, Stepper, haptic, Kcal } from './kit';
 import { addDays, dow, fmtDate, today, weekDays, weekStart, type ISO } from '../logic/dates';
 import { PHASE_WEEKS, weekIndex, allFoods, consumed, currentWeight, dayProgress, getWeek, goalMeter, painActive, planDay, workoutDaysOf, mealById, type PlannedMeal } from '../logic/plan';
 import { kashrutWarnings, fmtH } from '../logic/kashrut';
 import { nextCelebration, unmarkedDays } from '../logic/summary';
 import { ENV_LABEL, SESSION_TITLE } from '../logic/workouts';
-import { foodAmount } from '../logic/nutrition';
+import { foodAmount, itemsMacro, coffeeKcal, workoutKcal } from '../logic/nutrition';
 import { SNACKS } from '../data/meals';
 import { MealSheet, ExtraSheet, HungrySheet, NumbersSheet, SLOT_NAME, mealDetail } from './Sheets';
 import { go } from './nav';
@@ -60,6 +60,7 @@ export function Today() {
           {meter.kgLeft > 0 ? (
             <span className="goal-pill">🎯 {t(`עוד ${meter.kgLeft} ק״ג · עוד ${meter.weeksLeft} שבועות`, `${meter.kgLeft} kg to go · ${meter.weeksLeft} weeks`)}</span>
           ) : <span className="goal-pill">🎉 {t('ביעד! עכשיו שומרים', 'At goal! Now we maintain')}</span>}
+          {s.settings.showKcal && foodOn && <span className="kcal" style={{ fontSize: 13 }}>{t(`${Math.round(eaten.kcal / 10) * 10} מתוך ${plan.target} קק״ל היום`, `${Math.round(eaten.kcal / 10) * 10} of ${plan.target} kcal today`)}</span>}
           {meter.lost > 0 && <span className="t-foot">{t(`ירדו כבר ${meter.lost} ק״ג`, `${meter.lost} kg down so far`)}</span>}
         </div>
       </div>
@@ -110,6 +111,7 @@ export function Today() {
                   <div className="when">{SLOT_NAME(t, pm.slot)}{isNext ? ` · ${t('הבאה', 'Next')}` : ''}</div>
                   <div className="name row">{st === 'skipped' ? t('דילגת. האוכל עבר לארוחות הבאות', 'Skipped. Food moved to later meals', 'דילגת. האוכל עבר לארוחות הבאות') : t.he ? pm.meal.he : pm.meal.en}</div>
                   {st !== 'skipped' && <div className="detail">{mealDetail(s, pm, t.lang)}</div>}
+                  {st !== 'skipped' && pm.meal.id !== 'skip' && <Kcal v={pm.macro.kcal} />}
                 </button>
                 {st === 'skipped' ? <Check on={false} skip onClick={() => update((x) => { delete dayLog(x, d).meals[pm.slot]; })} label={t('ביטול דילוג', 'Undo skip')} />
                   : <Check on={!!done} big={isNext} onClick={() => toggleMeal(pm)} label={t('סימון ארוחה', 'Mark meal')} />}
@@ -167,12 +169,13 @@ function SnackRow({ s, d }: { s: State; d: ISO }) {
         <button className="grow" style={{ textAlign: 'start' }} onClick={() => setPick(!pick)}>
           <div className="when">{t('חטיף יומי (חלק מהתוכנית)', 'Daily treat (part of the plan)')}</div>
           <div className="name">{t.he ? snack.he : snack.en}</div>
+          <Kcal v={plan.snackMacro.kcal} />
           <div className="detail">{t('לחצי להחלפה', 'Tap to change', 'לחץ להחלפה')}</div>
         </button>
         <Check on={done} onClick={() => update((x) => { const l = dayLog(x, d); l.snack = { id: snack.id, done: !done }; })} label={t('סימון חטיף', 'Mark snack')} />
       </div>
       {pick && <div className="chips" style={{ paddingBottom: 8 }}>{SNACKS.filter((x) => !x.items.some(([f]) => s.settings.dislikes.includes(f))).map((x) => (
-        <button key={x.id} className={`chip ${x.id === snack.id ? 'on' : ''}`} onClick={() => { update((st) => { dayLog(st, d).snack = { id: x.id, done: true }; }); setPick(false); toast('✓'); }}>{t.he ? x.he : x.en}</button>
+        <button key={x.id} className={`chip ${x.id === snack.id ? 'on' : ''}`} onClick={() => { update((st) => { dayLog(st, d).snack = { id: x.id, done: true }; }); setPick(false); toast('✓'); }}>{t.he ? x.he : x.en}<Kcal v={itemsMacro(x.items, allFoods(s)).kcal} className="kcal-inline" /></button>
       ))}</div>}
     </>
   );
@@ -189,6 +192,7 @@ function CoffeeRow({ s, d }: { s: State; d: ISO }) {
       <div className="grow">
         <div className="when">{t('קפה', 'Coffee')}</div>
         <div className="name">{black ? t('קפה בלי חלב', 'Black coffee') : t('קפה עם חלב', 'Coffee with milk')} <KosherTag k={black ? 'parve' : 'dairy'} /></div>
+        <Kcal v={coffeeKcal(s.settings.coffeeSize, !black)} prefix={t('לכוס: כ-', '~')} />
         <button className="link small" onClick={() => update((x) => { const l = dayLog(x, d); l.coffee = { cups: l.coffee?.cups ?? 0, black: !black }; })}>{black ? t('לעבור לקפה עם חלב', 'Switch to milk') : t('לעבור לקפה בלי חלב', 'Switch to black')}</button>
       </div>
       <div className="row">
@@ -234,7 +238,7 @@ function WorkoutCard({ s, d }: { s: State; d: ISO }) {
   };
   return (
     <section className="card" aria-label={t('האימון של היום', 'Today’s workout')}>
-      <div className="card-title"><span className="t-title3">{t('האימון של היום', 'Today’s workout')}</span><span className="tag lav">{sess.minutes} {t('דק׳', 'min')}</span></div>
+      <div className="card-title"><span className="t-title3">{t('האימון של היום', 'Today’s workout')}</span><span className="row"><Kcal v={workoutKcal(currentWeight(s), sess.minutes)} prefix={t('שורף כ-', 'burns ~')} /><span className="tag lav">{sess.minutes} {t('דק׳', 'min')}</span></span></div>
       <div className="t-head">{SESSION_TITLE[sess.key][t.lang]}</div>
       {sess.easy && <div className="t-foot">{t('גרסה מוקלת', 'Eased version')}</div>}
       <div className="seg mt2" role="tablist" aria-label={t('איפה מתאמנים', 'Where')}>

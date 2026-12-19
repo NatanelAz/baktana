@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { update, useState$ } from '../store';
-import { useT, PageHead, Seg, toast, Icon, FACES, Stepper } from './kit';
+import { useT, PageHead, Seg, toast, Icon, FACES, Stepper, Kcal } from './kit';
 import { addDays, fmtDate, today, weekStart, type ISO } from '../logic/dates';
 import { weekSummary, weeklyWeights, trend } from '../logic/summary';
-import { currentWeight, goalMeter } from '../logic/plan';
+import { currentWeight, goalMeter, weekTargets } from '../logic/plan';
 import { MiniChart } from './Charts';
 import { exportCSV, Report } from './Report';
 import type { State } from '../types';
@@ -65,6 +65,10 @@ export function Progress() {
           <Stat big={sum.weightDelta !== undefined ? `${sum.weightDelta > 0 ? '+' : ''}${sum.weightDelta}` : '–'} label={t('שינוי במשקל (ק״ג)', 'Weight change (kg)')} />
           <Stat big={sum.moodAvg ? FACES[Math.round(sum.moodAvg) - 1] : '–'} label={moodDelta > 0.3 ? t('תחושה: משתפרת', 'Mood: improving') : t('תחושה', 'Mood')} />
         </div>
+        {s.profile?.planType !== 'workout' && sum.daysLogged > 0 && (() => {
+          const tg = weekTargets(s, ws); const avgT = Object.values(tg).reduce((a, b) => a + b, 0) / 7;
+          return <div className="row"><span className="t-foot">{t('ממוצע יומי:', 'Daily average:')}</span><Kcal v={sum.kcal / sum.daysLogged} /><span className="t-foot">·</span><Kcal v={avgT} prefix={t('יעד: כ-', 'target ~')} /></div>;
+        })()}
         <WhatImproved s={s} sum={sum} />
       </section>
 

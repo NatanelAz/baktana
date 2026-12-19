@@ -36,6 +36,7 @@ export interface Settings {
   lightWeeksPerPhase: 1 | 2;
   holidaysOn: boolean;
   defaultEnv: Env;
+  showKcal: boolean;      // small calorie labels next to meals and goals
 }
 
 export interface CalEvent { id: string; start: ISO; end: ISO; label: string }

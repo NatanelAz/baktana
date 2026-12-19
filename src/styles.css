@@ -278,6 +278,9 @@ details.more p, details.more li { font: var(--t-callout); color: var(--text-2); 
 .big-emoji { font-size: 56px; line-height: 1; }
 .google-btn { background: var(--surface); border: 1.5px solid var(--border); color: var(--text); min-height: 56px; border-radius: var(--r-l); font: 600 17px/1 'Heebo', sans-serif; display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; }
 
+.kcal { font: 500 12px/1.3 'Heebo', sans-serif; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kcal-inline { margin-inline-start: 6px; }
+
 /* charts */
 .chart-box { position: relative; height: 200px; }
 
