@@ -1,0 +1,25 @@
+# Morning brief: every 15 minutes between 05:00 and 23:00 Israel time (UTC 02:00–20:59).
+# Free on public repositories. The script sends each user's brief once a day after their chosen time.
+name: Morning brief
+on:
+  schedule:
+    - cron: '*/15 2-20 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=optional
+      - run: node scripts/send-push.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}

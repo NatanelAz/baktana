@@ -1,0 +1,27 @@
+rules_version = '2';
+// Paste into Firebase console → Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each user reads and writes only their own data.
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Morning-brief settings: only the owner (the GitHub Action uses an admin key and bypasses rules).
+    match /push/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Shared shopping list: members read/write; anyone signed in with the secret invite id may add only themselves.
+    match /lists/{listId} {
+      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid
+                    && request.resource.data.members == [request.auth.uid];
+      allow read, delete: if request.auth != null && request.auth.uid in resource.data.members;
+      allow update: if request.auth != null && (
+        (request.auth.uid in resource.data.members && request.resource.data.owner == resource.data.owner)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+            && request.resource.data.members.hasAll(resource.data.members)
+            && request.resource.data.members.removeAll(resource.data.members).hasOnly([request.auth.uid])
+            && request.resource.data.members.size() <= 6)
+      );
+    }
+  }
+}
