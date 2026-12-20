@@ -16,10 +16,33 @@ export const emptyState = (): State => ({
   level: { strength: 0, run: 0 }, pain: null, custom: { foods: [], meals: [] }, shop: {}, celebrated: [], seen: {}, adjustPct: 0, extraWalk: false,
 });
 
+/** Make any saved copy (older app version, cloud, half-written) safe to use: every field exists with the right shape. */
+export function normalize(raw: Partial<State> | null | undefined): State {
+  const e = emptyState();
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<State>;
+  const obj = <T,>(v: unknown, d: T): T => (v && typeof v === 'object' && !Array.isArray(v) ? (v as T) : d);
+  const arr = <T,>(v: unknown, d: T[]): T[] => (Array.isArray(v) ? (v as T[]) : d);
+  const settings = { ...DEFAULT_SETTINGS, ...obj(r.settings, {}) } as Settings;
+  for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    const d = DEFAULT_SETTINGS[k];
+    if (Array.isArray(d) && !Array.isArray(settings[k])) (settings as unknown as Record<string, unknown>)[k] = d;
+    else if (d !== null && typeof d === 'object' && !Array.isArray(d) && (typeof settings[k] !== 'object' || settings[k] === null)) (settings as unknown as Record<string, unknown>)[k] = d;
+    else if (typeof d === 'number' && !Number.isFinite(settings[k] as number)) (settings as unknown as Record<string, unknown>)[k] = d;
+  }
+  return {
+    ...e, ...r, settings,
+    weights: arr<State['weights'][number]>(r.weights, []).filter((w) => w && typeof w.kg === 'number' && typeof w.date === 'string'),
+    events: arr(r.events, []), weeks: obj(r.weeks, {}), log: obj(r.log, {}), reviews: obj(r.reviews, {}), phases: obj(r.phases, {}),
+    level: { ...e.level, ...obj(r.level, {}) }, custom: { foods: arr(r.custom?.foods, []), meals: arr(r.custom?.meals, []) },
+    shop: obj(r.shop, {}), celebrated: arr(r.celebrated, []), seen: obj(r.seen, {}),
+    adjustPct: typeof r.adjustPct === 'number' ? r.adjustPct : 0,
+  } as State;
+}
+
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const s = JSON.parse(raw) as State; return { ...emptyState(), ...s, settings: { ...DEFAULT_SETTINGS, ...s.settings } }; }
+    if (raw) return normalize(JSON.parse(raw));
   } catch { /* storage unavailable – start fresh */ }
   return emptyState();
 }
@@ -85,5 +108,5 @@ export function fromChunks(chunks: Chunks, base: State): State {
       }
     }
   }
-  return s;
+  return normalize(s);
 }

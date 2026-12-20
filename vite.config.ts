@@ -5,10 +5,11 @@ import { VitePWA } from 'vite-plugin-pwa';
 // The site lives at https://natanelaz.github.io/baktana/
 export default defineConfig({
   base: '/baktana/',
+  define: { __APP_VERSION__: JSON.stringify(new Date().toISOString().slice(0, 16)) },
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',

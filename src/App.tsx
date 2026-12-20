@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import { today } from './logic/dates';
 import { update, useStore } from './store';
 import { cloudEnabled, initCloud, joinSharedList, onUser, onStatus } from './sync';
@@ -33,6 +34,15 @@ function useThemeAndLang() {
 }
 
 export function App() {
+  const lang = useStore((s) => s.settings.lang);
+  return (
+    <ErrorBoundary he={lang !== 'en'} onReset={() => go({ tab: 'today', workout: undefined, planning: undefined, summary: undefined })}>
+      <AppInner />
+    </ErrorBoundary>
+  );
+}
+
+function AppInner() {
   useThemeAndLang();
   const t = useT();
   const nav = useNav();
@@ -81,11 +91,13 @@ export function App() {
   return (
     <>
       <main className="app" key={day}>
+        <ErrorBoundary he={t.he} key={nav.tab} onReset={() => go({ tab: 'today' })}>
         {nav.tab === 'today' && <Today />}
         {nav.tab === 'plan' && <PlanScreen />}
         {nav.tab === 'progress' && <Progress />}
         {nav.tab === 'shop' && <Shop />}
         {nav.tab === 'settings' && <Settings />}
+        </ErrorBoundary>
       </main>
       <div className="tabbar no-print"><nav aria-label={t('ניווט', 'Navigation')}>
         {tabs.map((x) => <button key={x.id} className={nav.tab === x.id ? 'on' : ''} aria-current={nav.tab === x.id ? 'page' : undefined} onClick={() => go({ tab: x.id, planning: undefined })}>{x.icon}<span>{x.label}</span></button>)}

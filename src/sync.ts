@@ -6,11 +6,11 @@ import {
   setPersistence, indexedDBLocalPersistence, browserLocalPersistence, signOut as fbSignOut, type Auth, type User,
 } from 'firebase/auth';
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, setDoc, updateDoc,
+  initializeFirestore, persistentLocalCache, persistentSingleTabManager, memoryLocalCache, collection, doc, onSnapshot, setDoc, updateDoc,
   arrayUnion, serverTimestamp, type Firestore, deleteField,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config';
-import { fromChunks, getState, onChange, setState, toChunks, emptyState } from './store';
+import { fromChunks, getState, onChange, setState, toChunks, emptyState, normalize } from './store';
 import type { State } from './types';
 
 export const cloudEnabled = !!firebaseConfig;
@@ -39,7 +39,10 @@ export function initCloud() {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
   setPersistence(auth, indexedDBLocalPersistence).catch(() => setPersistence(auth!, browserLocalPersistence));
-  db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  // The app already keeps its own copy on the phone, so Firestore's cache is a bonus. Single-tab mode is the most
+  // stable on iPhone home-screen apps; if the browser refuses it, fall back to a memory cache instead of failing.
+  try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) }) }); }
+  catch { db = initializeFirestore(app, { localCache: memoryLocalCache() }); }
   getRedirectResult(auth).catch(() => undefined);
   let unsub: (() => void) | undefined;
   onAuthStateChanged(auth, (u) => {
@@ -106,7 +109,7 @@ function restore(uid: string): boolean {
     if (!raw) return false;
     const s = JSON.parse(raw) as State;
     meta = JSON.parse(localStorage.getItem(stashMetaKey(uid)) || '{}'); saveMeta();
-    setState({ ...emptyState(), ...s, seen: { ...s.seen, welcome: true, install: true } }, { silent: true });
+    setState(normalize({ ...s, seen: { ...s.seen, welcome: true, install: true } }), { silent: true });
     localStorage.removeItem(stashKey(uid)); localStorage.removeItem(stashMetaKey(uid));
     return true;
   } catch { return false; }
@@ -153,7 +156,7 @@ function startSync(uid: string) {
       if (meta[k]?.h === h) return;
       const local = getState();
       const localEmpty = !local.profile;
-      if (localEmpty || !meta[k] || data.t > meta[k].t) { incoming[k] = JSON.parse(data.json); meta[k] = { h, t: data.t }; }
+      if (localEmpty || !meta[k] || data.t > meta[k].t) { try { incoming[k] = JSON.parse(data.json); meta[k] = { h, t: data.t }; } catch { /* a damaged cloud piece is skipped; the local copy stays */ } }
     });
     if (Object.keys(incoming).length) { setState(fromChunks(incoming, getState()), { silent: true }); saveMeta(); }
     if (first) { first = false; push(); }

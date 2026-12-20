@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { update, useState$, resetAll } from '../store';
+import { errorLog, clearErrorLog } from './ErrorBoundary';
 import { useT, PageHead, Seg, Switch, DayPicker, Stepper, Sheet, toast, Disclaimer, Icon } from './kit';
 import { cloudEnabled, getUser, onUser, signIn, signOut, onStatus, type SyncStatus } from '../sync';
 import { FOODS, type Food, type Kosher, type Dept, DEPT_LABEL, DEPT_ORDER } from '../data/foods';
@@ -112,6 +113,7 @@ export function Settings() {
       </Group>
 
       <button className="btn btn-danger" onClick={() => { if (confirmReset(t)) { resetAll(); location.reload(); } }}>{t('איפוס כל הנתונים בטלפון', 'Reset all data on this phone')}</button>
+      <ErrorReport />
       <Disclaimer />
       <p className="t-foot center">{t('תמונות התרגילים: free-exercise-db (נחלת הכלל). חגים: Hebcal.', 'Exercise images: free-exercise-db (public domain). Holidays: Hebcal.')}</p>
 
@@ -242,5 +244,23 @@ function ProfileSheet({ open, onClose }: { open: boolean; onClose: () => void })
         <button className="btn btn-primary btn-block" onClick={() => { update((d) => { Object.assign(d.profile!, { age, heightCm: h, goalWeight: goal, goalDate: date < safe ? safe : date }); }); toast(t('עודכן ✓', 'Updated ✓')); onClose(); }}>{t('שמירה', 'Save')}</button>
       </div>
     </Sheet>
+  );
+}
+
+/** If something went wrong, the last errors are kept on the phone. One tap copies them to send to the developer. */
+function ErrorReport() {
+  const t = useT();
+  const [n, setN] = useState(() => errorLog().length);
+  return (
+    <p className="t-foot center" style={{ marginTop: 16 }}>
+      {t(`גרסה ${__APP_VERSION__.replace('T', ' ')}`, `Version ${__APP_VERSION__.replace('T', ' ')}`)}
+      {n > 0 && <>{' · '}
+        <button className="link-btn t-foot" onClick={async () => {
+          const text = JSON.stringify({ v: __APP_VERSION__, ua: navigator.userAgent, errors: errorLog() }, null, 1);
+          try { await navigator.clipboard.writeText(text); toast(t('הועתק. אפשר להדביק ולשלוח 👍', 'Copied. Paste it in a message 👍')); }
+          catch { if (navigator.share) navigator.share({ text }).catch(() => undefined); }
+        }}>{t(`העתקת דיווח תקלה (${n})`, `Copy error report (${n})`)}</button>{' · '}
+        <button className="link-btn t-foot" onClick={() => { clearErrorLog(); setN(0); }}>{t('ניקוי', 'Clear')}</button></>}
+    </p>
   );
 }
