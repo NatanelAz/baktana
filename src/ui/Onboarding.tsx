@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { update, useStore } from '../store';
-import { cloudEnabled, signIn } from '../sync';
+import { cloudEnabled, signIn, knownAccounts, forgetAccount } from '../sync';
 import { useT, Seg, Stepper, Switch, toast, Disclaimer, ReadMore } from './kit';
 import { addDays, fmtDate, today, weekStart, diffDays } from '../logic/dates';
 import { safeGoalDate } from '../logic/plan';
@@ -37,6 +37,12 @@ export function Welcome() {
 export function Login() {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const [accounts, setAccounts] = useState(knownAccounts);
+  const go = async (hint?: string) => {
+    setBusy(true);
+    try { await signIn(hint); } catch { toast(t('ההתחברות לא הצליחה. נסי שוב.', 'Sign-in failed. Please try again.', 'ההתחברות לא הצליחה. נסה שוב.')); }
+    setBusy(false);
+  };
   return (
     <div className="onb">
       <div className="stack" style={{ paddingTop: 48 }}>
@@ -46,13 +52,21 @@ export function Login() {
       </div>
       <div className="stack">
         {cloudEnabled ? (
-          <button className="google-btn" disabled={busy} onClick={async () => {
-            setBusy(true);
-            try { await signIn(); } catch { toast(t('ההתחברות לא הצליחה. נסי שוב.', 'Sign-in failed. Please try again.', 'ההתחברות לא הצליחה. נסה שוב.')); }
-            setBusy(false);
-          }}>
-            <GoogleG /> {t('התחברות עם Google', 'Sign in with Google')}
-          </button>
+          <>
+            {accounts.length > 0 && <div className="t-foot">{t('חשבונות בטלפון הזה (הנתונים שמורים ונטענים מיד):', 'Accounts on this phone (data is kept and loads instantly):')}</div>}
+            {accounts.map((a) => (
+              <div key={a.uid} className="account-row">
+                <button className="google-btn account-btn" disabled={busy} onClick={() => go(a.email)}>
+                  {a.photo ? <img src={a.photo} alt="" referrerPolicy="no-referrer" className="account-pic" /> : <span className="account-pic account-initial">{(a.name || a.email || '?').slice(0, 1)}</span>}
+                  <span className="account-text"><span>{t(`המשך בתור ${a.name || a.email}`, `Continue as ${a.name || a.email}`)}</span><span className="t-foot">{a.email}</span></span>
+                </button>
+                <button className="link-btn t-foot" onClick={() => { if (window.confirm(t('להסיר את החשבון מהטלפון הזה? הנתונים נשארים שמורים בחשבון בענן.', 'Remove this account from this phone? Its data stays safe in the cloud.'))) { forgetAccount(a.uid); setAccounts(knownAccounts()); } }}>{t('הסרה מהטלפון', 'Remove from phone')}</button>
+              </div>
+            ))}
+            <button className={accounts.length ? 'btn btn-secondary btn-block' : 'google-btn'} disabled={busy} onClick={() => go()}>
+              <GoogleG /> {accounts.length ? t('חשבון Google אחר', 'Another Google account') : t('התחברות עם Google', 'Sign in with Google')}
+            </button>
+          </>
         ) : (
           <>
             <div className="banner warn"><span className="b-emoji">⚙️</span><span>{t('החיבור לענן עוד לא הוגדר. אפשר להמשיך, והנתונים יישמרו בטלפון בלבד עד שהחיבור יוגדר.', 'Cloud sync is not configured yet. You can continue; data stays on this phone until it is.')}</span></div>

@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config';
 import { fromChunks, getState, onChange, setState, toChunks, emptyState } from './store';
+import type { State } from './types';
 
 export const cloudEnabled = !!firebaseConfig;
 let app: FirebaseApp | undefined, auth: Auth | undefined, db: Firestore | undefined;
@@ -47,8 +48,10 @@ export function initCloud() {
     // (that data is safe in the other account's cloud). Data made before any sign-in is adopted by the first account.
     if (u) {
       const owner = localStorage.getItem(OWNER_KEY);
-      if (owner && owner !== u.uid) clearLocal();
+      if (owner && owner !== u.uid) { stash(owner); if (!restore(u.uid)) clearLocal(); }
+      else if (!owner && restore(u.uid)) { /* returning account: its saved copy is back instantly */ }
       try { localStorage.setItem(OWNER_KEY, u.uid); } catch { /* ignore */ }
+      rememberAccount(u);
     }
     user = u; userListeners.forEach((l) => l(u));
     if (u) unsub = startSync(u.uid);
@@ -58,10 +61,11 @@ export function initCloud() {
   window.addEventListener('offline', () => user && setStatus('offline'));
 }
 
-export async function signIn() {
+export async function signIn(hint?: string) {
   if (!auth) throw new Error('cloud-disabled');
   const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
+  // A known account goes straight to that account (usually one tap); otherwise Google shows the account picker.
+  provider.setCustomParameters(hint ? { login_hint: hint } : { prompt: 'select_account' });
   try {
     await signInWithPopup(auth, provider);
   } catch (e) {
@@ -78,10 +82,47 @@ function clearLocal() {
   meta = {}; saveMeta();
   setState({ ...emptyState(), seen: { welcome: seen.welcome, install: seen.install } }, { silent: true });
 }
-/** Sign out and remove this account's data from the phone, so the next person starts fresh. Their data stays in the cloud. */
-export async function signOut() {
+/* ---------- Several accounts on one phone ----------
+   Each account's copy is kept on the phone under its own key. Signing out (or switching) puts the current copy
+   aside; signing back in brings it back at once, before the cloud even answers. Another account never sees it:
+   the app only loads the copy of the account that is signed in. */
+export interface KnownAccount { uid: string; name: string; email: string; photo?: string }
+const ACCOUNTS_KEY = 'baktana:accounts';
+const stashKey = (uid: string) => `baktana:v1@${uid}`;
+const stashMetaKey = (uid: string) => `baktana:syncmeta@${uid}`;
+export function knownAccounts(): KnownAccount[] { try { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]'); } catch { return []; } }
+function saveAccounts(list: KnownAccount[]) { try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list)); } catch { /* ignore */ } }
+function rememberAccount(u: User) {
+  const rest = knownAccounts().filter((a) => a.uid !== u.uid);
+  saveAccounts([{ uid: u.uid, name: u.displayName ?? '', email: u.email ?? '', photo: u.photoURL ?? undefined }, ...rest].slice(0, 5));
+}
+function stash(uid: string) {
+  try { localStorage.setItem(stashKey(uid), JSON.stringify(getState())); localStorage.setItem(stashMetaKey(uid), JSON.stringify(meta)); }
+  catch { /* storage full: the cloud copy is still safe */ }
+}
+function restore(uid: string): boolean {
+  try {
+    const raw = localStorage.getItem(stashKey(uid));
+    if (!raw) return false;
+    const s = JSON.parse(raw) as State;
+    meta = JSON.parse(localStorage.getItem(stashMetaKey(uid)) || '{}'); saveMeta();
+    setState({ ...emptyState(), ...s, seen: { ...s.seen, welcome: true, install: true } }, { silent: true });
+    localStorage.removeItem(stashKey(uid)); localStorage.removeItem(stashMetaKey(uid));
+    return true;
+  } catch { return false; }
+}
+/** Remove an account from this phone entirely (its data stays in its cloud). */
+export function forgetAccount(uid: string) {
+  try { localStorage.removeItem(stashKey(uid)); localStorage.removeItem(stashMetaKey(uid)); } catch { /* ignore */ }
+  saveAccounts(knownAccounts().filter((a) => a.uid !== uid));
+}
+
+/** Sign out. This account's copy is put aside on the phone, so signing back in is instant; the next person starts fresh. */
+export async function signOut(opts: { forget?: boolean } = {}) {
   if (!auth) return;
+  const owner = localStorage.getItem(OWNER_KEY);
   await fbSignOut(auth);
+  if (owner) { if (opts.forget) forgetAccount(owner); else stash(owner); }
   clearLocal();
   try { localStorage.removeItem(OWNER_KEY); } catch { /* ignore */ }
 }

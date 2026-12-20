@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { today } from './logic/dates';
 import { update, useStore } from './store';
 import { cloudEnabled, initCloud, joinSharedList, onUser, onStatus } from './sync';
 import { startBriefSync } from './push';
@@ -39,6 +40,15 @@ export function App() {
   const hasProfile = useStore((s) => !!s.profile);
   const [user, setUser] = useState<User | null | undefined>(cloudEnabled ? undefined : null);
   const [syncing, setSyncing] = useState(false);
+  // The phone keeps the app open in the background for days. Whenever it comes back (or every minute while open),
+  // check the date; after midnight every screen redraws for the new day.
+  const [day, setDay] = useState(today);
+  useEffect(() => {
+    const check = () => setDay((d) => (d === today() ? d : today()));
+    const id = window.setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check); window.addEventListener('focus', check); window.addEventListener('pageshow', check);
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check); window.removeEventListener('pageshow', check); };
+  }, []);
   useEffect(() => (cloudEnabled ? onUser((u) => setUser(u)) : undefined), []);
   useEffect(() => onStatus((st) => setSyncing(st === 'syncing')), []);
 
@@ -70,7 +80,7 @@ export function App() {
   ];
   return (
     <>
-      <main className="app">
+      <main className="app" key={day}>
         {nav.tab === 'today' && <Today />}
         {nav.tab === 'plan' && <PlanScreen />}
         {nav.tab === 'progress' && <Progress />}
