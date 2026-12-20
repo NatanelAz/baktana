@@ -3,7 +3,8 @@
 // The brief is sent once per day, at the first run after the chosen time (GitHub may delay runs; a 4-hour window prevents late-night sends).
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import webpush from 'web-push';
+import * as wp from 'web-push';
+const webpush = wp.default ?? wp;
 
 const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
 const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } = process.env;
