@@ -79,13 +79,15 @@ export const EXTRA_KCAL: Record<Size, number> = { small: 150, regular: 350, larg
 
 // Coffee: milk per cup by size (ml). Milk 3% ≈ 0.6 kcal/ml.
 export const COFFEE_MILK_ML = { small: 40, regular: 120, large: 220 } as const;
-export function coffeeKcal(size: keyof typeof COFFEE_MILK_ML, withMilk: boolean) {
-  return withMilk ? Math.round(COFFEE_MILK_ML[size] * 0.6) + 2 : 2;
+export type MilkType = 'cow' | 'soy' | 'oat';
+const MILK_PER_ML: Record<MilkType, [number, number, number, number]> = { cow: [0.6, 0.033, 0.047, 0.03], soy: [0.33, 0.033, 0.006, 0.018], oat: [0.45, 0.003, 0.07, 0.015] };
+export function coffeeKcal(size: keyof typeof COFFEE_MILK_ML, withMilk: boolean, milk: MilkType = 'cow') {
+  return withMilk ? Math.round(COFFEE_MILK_ML[size] * MILK_PER_ML[milk][0]) + 2 : 2;
 }
-export function coffeeMacro(size: keyof typeof COFFEE_MILK_ML, withMilk: boolean): Macro {
+export function coffeeMacro(size: keyof typeof COFFEE_MILK_ML, withMilk: boolean, milk: MilkType = 'cow'): Macro {
   if (!withMilk) return M(2, 0, 0, 0);
-  const ml = COFFEE_MILK_ML[size];
-  return M(ml * 0.6 + 2, ml * 0.033, ml * 0.047, ml * 0.03);
+  const ml = COFFEE_MILK_ML[size]; const [k, p, c, f] = MILK_PER_ML[milk];
+  return M(ml * k + 2, ml * p, ml * c, ml * f);
 }
 
 /** Hand-portion recommendation for "build a plate" given a calorie target for the lunch. */

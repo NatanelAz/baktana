@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
 import { useT, Check, Icon, beep, unlockAudio, Sheet, toast } from './kit';
 import { planDay, getWeek } from '../logic/plan';
-import { buildSession, SESSION_TITLE, SESSION_GOAL, ENV_LABEL, equipment, type Block } from '../logic/workouts';
+import { buildSession, SESSION_TITLE, SESSION_GOAL, ENV_LABEL, equipment, alternatives, type Block } from '../logic/workouts';
 import { workoutKcal } from '../logic/nutrition';
 import { currentWeight } from '../logic/plan';
 import { EX } from '../data/exercises';
@@ -24,6 +24,8 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
   const [started, setStarted] = useState(false);
   const [painOpen, setPainOpen] = useState(false);
   const [finished, setFinished] = useState(false);
+  const [overrides, setOverrides] = useState<Record<number, string>>({});
+  const [swapOpen, setSwapOpen] = useState(false);
   const total = useRef(0);
   const wake = useRef<{ release: () => Promise<void> } | null>(null);
 
@@ -33,7 +35,9 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
   }, []);
 
   const blocks = session?.blocks ?? [];
-  const b: Block | undefined = blocks[i];
+  const b0: Block | undefined = blocks[i];
+  const b: Block | undefined = b0 && overrides[i] ? { ...b0, ex: overrides[i] } : b0;
+  const alts = b && (b.kind === 'main' || b.kind === 'run') && session ? alternatives(b.ex, session.env, s.settings.lifeStage === 'pregnant') : [];
   const isTimed = !!b?.sec;
 
   // countdown
@@ -136,7 +140,8 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
 
       <div className="stack-s">
         <span className="eyebrow">{kindLabel} · {i + 1}/{blocks.length}</span>
-        <h1 className="t-title">{ex ? (he ? ex.he : ex.en) : b.ex}</h1>
+        <div className="row-between"><h1 className="t-title">{ex ? (he ? ex.he : ex.en) : b.ex}</h1>
+          {alts.length > 0 && phase === 'idle' && setsDone === 0 && <button className="btn btn-secondary" style={{ minHeight: 36, padding: '0 12px', fontSize: 14 }} onClick={() => setSwapOpen(true)}><Icon.swap /> {t('החלפה', 'Swap')}</button>}</div>
         <div className="t-title3 num" style={{ color: 'var(--primary)' }}>{amount}</div>
       </div>
 
@@ -175,6 +180,18 @@ export function WorkoutPlayer({ date, short }: { date: ISO; short?: boolean }) {
         </div>
       </div>
       <PainSheet open={painOpen} onClose={() => setPainOpen(false)} date={date} />
+      <SwapSheet open={swapOpen} onClose={() => setSwapOpen(false)} from={b.ex} options={alts}
+        onPick={(to, always) => {
+          setOverrides({ ...overrides, [i]: to });
+          if (always) update((d) => {
+            const sw = { ...(d.settings.exSwaps ?? {}) };
+            for (const k of Object.keys(sw)) if (sw[k] === b.ex) sw[k] = to;
+            sw[b0!.ex] = to; sw[b.ex] = to;
+            d.settings.exSwaps = sw;
+          });
+          setSwapOpen(false);
+          toast(always ? t('הוחלף, גם באימונים הבאים ✓', 'Swapped, also in future workouts ✓') : t('הוחלף להפעם ✓', 'Swapped for now ✓'));
+        }} />
     </div>
   );
 }
@@ -197,6 +214,34 @@ export function PainSheet({ open, onClose, date }: { open: boolean; onClose: () 
         <div className="banner rose"><span className="b-emoji">🩺</span><span>{t('כאב חד, נפיחות או כאב שלא עובר תוך כמה ימים: פנו לרופא/ה או לפיזיותרפיסט/ית.', 'Sharp pain, swelling, or pain that doesn’t ease within a few days: see a doctor or physiotherapist.')}</span></div>
         {s.pain && <button className="btn btn-secondary" onClick={() => { update((x) => { x.pain = null; }); onClose(); }}>{t('כבר לא כואב, אפשר לחזור לתוכנית', 'It doesn’t hurt anymore, back to the plan')}</button>}
       </div>
+    </Sheet>
+  );
+}
+
+/** "The machine is taken" / "I don't like it": same movement, other equipment. Just now, or always. */
+function SwapSheet({ open, onClose, from, options, onPick }: { open: boolean; onClose: () => void; from: string; options: string[]; onPick: (to: string, always: boolean) => void }) {
+  const t = useT();
+  const [pick, setPick] = useState<string | null>(null);
+  const close = () => { setPick(null); onClose(); };
+  return (
+    <Sheet open={open} onClose={close} title={t('החלפת תרגיל', 'Swap exercise')}>
+      {!pick ? (
+        <div className="stack-s">
+          <p className="t-foot">{t(`תרגילים שעובדים על אותם שרירים כמו "${EX[from]?.he ?? from}":`, `Exercises for the same muscles as "${EX[from]?.en ?? from}":`)}</p>
+          {options.map((x) => (
+            <button key={x} className="row-btn" onClick={() => setPick(x)}>
+              <img src={`${import.meta.env.BASE_URL}ex/${x}/0.jpg`} alt="" style={{ width: 72, height: 48, objectFit: 'cover', borderRadius: 10 }} />
+              <div className="grow t-head">{t.he ? EX[x]?.he : EX[x]?.en}</div>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="t-head">{t.he ? EX[pick]?.he : EX[pick]?.en}</div>
+          <button className="btn btn-primary btn-block" onClick={() => { onPick(pick, false); setPick(null); }}>{t('רק הפעם', 'Just this time')}</button>
+          <button className="btn btn-secondary btn-block" onClick={() => { onPick(pick, true); setPick(null); }}>{t('תמיד במקום התרגיל הקודם', 'Always instead of the old one')}</button>
+        </div>
+      )}
     </Sheet>
   );
 }

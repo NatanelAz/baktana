@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { dayLog, update, useState$ } from '../store';
 import { useT, Sheet, Seg, KosherTag, ReadMore, toast, haptic, Kcal, MacroLine, NutriBars } from './kit';
-import { allFoods, getWeek, mealById, selectableMeals, type PlannedDay, type PlannedMeal } from '../logic/plan';
+import { allFoods, getWeek, mealById, selectableMeals, toggleFavMeal, SPECIAL_IDS, allowedPlate, allowedHungry, outAllowed, restrictions, unknownContents, type PlannedDay, type PlannedMeal } from '../logic/plan';
+import { hasActiveRestrictions } from '../data/restrictions';
 import { foodAmount, foodMacro, EXTRA_KCAL, plateMacro, plateRecommendation, itemsMacro, mealKosher } from '../logic/nutrition';
-import { EAT_OUT, HUNGRY, PLATE_CARB, PLATE_PROTEIN, PLATE_VEG, type Slot } from '../data/meals';
+import { EAT_OUT, type Slot } from '../data/meals';
 import { type ISO, weekStart } from '../logic/dates';
 import type { PlateChoice, Size, State } from '../types';
 
@@ -30,7 +31,16 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
   const [swapOpen, setSwapOpen] = useState(false);
   const log = pm ? s.log[date]?.meals[pm.slot] : undefined;
   const [size, setSize] = useState<Size>(log?.size ?? 'regular');
-  const [plate, setPlate] = useState<PlateChoice>(log?.plate ?? { protein: 'chicken', carb: 'rice', veg: 'salad', size: 'regular' });
+  const ap = allowedPlate(s);
+  const [plate, setPlate] = useState<PlateChoice>(() => {
+    const r = log?.plate;
+    return {
+      protein: ap.protein.find((o) => o.id === r?.protein)?.id ?? ap.protein[0]?.id ?? '',
+      carb: ap.carb.find((o) => o.id === r?.carb)?.id ?? ap.carb[0]?.id ?? 'none',
+      veg: ap.veg.find((o) => o.id === r?.veg)?.id ?? ap.veg[0]?.id ?? '',
+      size: r?.size ?? 'regular',
+    };
+  });
   if (!pm) return null;
   const foods = allFoods(s);
   const isPlate = pm.meal.id === 'plate';
@@ -60,14 +70,14 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
   }
 
   return (
-    <Sheet open={open} onClose={close} title={<span className="row">{name} <KosherTag k={pm.kosher} /></span>}>
+    <Sheet open={open} onClose={close} title={<span className="row">{name} <KosherTag k={pm.kosher} />{!SPECIAL_IDS.has(pm.meal.id) && <button className="icon-btn" style={{ fontSize: 18 }} aria-label={t('אהובה', 'Favourite')} onClick={() => update((d) => toggleFavMeal(d, pm.meal.id))}>{s.settings.favMeals?.includes(pm.meal.id) ? '❤️' : '🤍'}</button>}</span>}>
       <div className="stack">
         {isPlate ? (
           <>
             <div className="banner soft"><span className="b-emoji">🍽️</span><span>{t(`ההמלצה לצלחת: ${mealDetail(s, pm, 'he')}. בוחרים במזנון ומסמנים ✓.`, `Your plate: ${mealDetail(s, pm, 'en')}. Pick at the buffet and tap ✓.`)}</span></div>
-            <PlatePick title={t('חלבון', 'Protein')} hint={t(`${rec.protein} כף יד`, `${rec.protein} palm`)} opts={PLATE_PROTEIN} value={plate.protein} onChange={(v) => setPlate({ ...plate, protein: v })} />
-            <PlatePick title={t('פחמימה', 'Carbs')} hint={t(`${rec.carb} אגרוף`, `${rec.carb} fist`)} opts={PLATE_CARB} value={plate.carb} onChange={(v) => setPlate({ ...plate, carb: v })} />
-            <PlatePick title={t('ירקות', 'Veggies')} hint={t('2 אגרופים, אפשר יותר', '2 fists, more is fine')} opts={PLATE_VEG} value={plate.veg} onChange={(v) => setPlate({ ...plate, veg: v })} />
+            <PlatePick title={t('חלבון', 'Protein')} hint={t(`${rec.protein} כף יד`, `${rec.protein} palm`)} opts={ap.protein} value={plate.protein} onChange={(v) => setPlate({ ...plate, protein: v })} />
+            <PlatePick title={t('פחמימה', 'Carbs')} hint={t(`${rec.carb} אגרוף`, `${rec.carb} fist`)} opts={ap.carb} value={plate.carb} onChange={(v) => setPlate({ ...plate, carb: v })} />
+            <PlatePick title={t('ירקות', 'Veggies')} hint={t('2 אגרופים, אפשר יותר', '2 fists, more is fine')} opts={ap.veg} value={plate.veg} onChange={(v) => setPlate({ ...plate, veg: v })} />
             <div className="field"><span className="label">{t('גודל הצלחת', 'Plate size')}</span><SizeSeg value={plate.size} onChange={(v) => setPlate({ ...plate, size: v })} /></div>
             <Kcal v={plateMacro(plate, pm.target, foods, pm.protein).kcal} prefix={t('הערכה: כ-', 'Estimate ~')} />
             <ReadMore label={t('איך מודדים עם היד?', 'How do hand portions work?')}>
@@ -80,7 +90,8 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
         ) : isOut ? (
           <>
             <p className="muted">{t('איפה אוכלים? הערכה מוכנה בלחיצה אחת, והיא כבר בתוך התקציב השבועי.', 'Where are you eating? One tap, the estimate is already in the weekly budget.')}</p>
-            <div className="stack-s">{EAT_OUT.map((o) => (
+            {hasActiveRestrictions(restrictions(s)) && <div className="banner rose"><span className="b-emoji">⚠️</span><span>{t('הרשימה מסוננת לפי ההגדרות שלך, אבל במסעדה חובה לשאול על הרכיבים ועל אלרגנים.', 'Filtered by your settings, but at a restaurant always ask about ingredients and allergens.')}</span></div>}
+            <div className="stack-s">{EAT_OUT.filter((o) => outAllowed(s, o.id)).map((o) => (
               <button key={o.id} className="row-btn" onClick={() => save({ outPreset: o.id }, t('בתיאבון! נרשם ✓', 'Enjoy! Logged ✓'))}>
                 <div className="grow"><div className="t-head">{t.he ? o.he : o.en}</div><Kcal v={o.kcal} /></div><KosherTag k={o.kosher} />
               </button>
@@ -97,6 +108,7 @@ export function MealSheet({ date, pm, open, onClose }: { date: ISO; pm?: Planned
             )}
             {pm.meal.id !== 'skip' && <div className="row wrap" style={{ gap: 8 }}><Kcal v={pm.macro.kcal} prefix={t('סה״כ כ-', 'Total ~')} /><MacroLine m={pm.macro} /></div>}
             {pm.meal.fixed && <p className="muted">{mealDetail(s, pm, t.lang)}</p>}
+            {unknownContents(pm.meal) && hasActiveRestrictions(restrictions(s)) && <div className="banner rose"><span className="b-emoji">⚠️</span><span>{t('את הארוחה הזו לא האפליקציה מתכננת, ולכן הרכיבים לא ידועים. חשוב לבדוק בעצמך שהיא מתאימה להגבלות ולאלרגיות.', 'The app doesn’t plan this meal, so its ingredients are unknown. Please check it fits your restrictions and allergies.')}</span></div>}
             {pm.meal.prep && s.settings.useBoxes ? (
               <div className="field"><span className="label">{t('מהבישול: כמה קופסאות?', 'From meal prep: how many boxes?')}</span>
                 <div className="row">{[1, 2].map((n) => <button key={n} className="btn btn-tint grow" onClick={() => save({ boxes: n }, '✓')}>{n === 1 ? t('קופסה אחת', 'One box') : t('שתי קופסאות', 'Two boxes')}</button>)}</div></div>
@@ -159,7 +171,7 @@ export function HungrySheet({ date, open, onClose }: { date: ISO; open: boolean;
   const t = useT();
   const s = useState$();
   const foods = allFoods(s);
-  const items = HUNGRY.filter((h) => !h.items.some(([f]) => s.settings.dislikes.includes(f)));
+  const items = allowedHungry(s);
   return (
     <Sheet open={open} onClose={onClose} title={t('רעבה? יש פתרון משביע', 'Hungry? Here’s something filling', 'רעב? יש פתרון משביע')}>
       <p className="muted">{t('נפח גדול ומעט קלוריות. לבחירתך:', 'High volume, few calories. Pick one:', 'נפח גדול ומעט קלוריות. לבחירתך:')}</p>

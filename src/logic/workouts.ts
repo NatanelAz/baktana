@@ -100,6 +100,33 @@ const COOL_UPPER: Block[] = [
   { ex: 'Childs_Pose', sets: 1, sec: 40, rest: 0, kind: 'cool' },
 ];
 
+// ───────── alternatives: same movement pattern, by equipment ─────────
+export const PATTERNS: Record<string, string[]> = {
+  knee: ['Leg_Press', 'Goblet_Squat', 'Bodyweight_Squat', 'Step-up_with_Knee_Raise', 'Dumbbell_Lunges', 'Bodyweight_Walking_Lunge', 'Leg_Extensions'],
+  hinge: ['Seated_Leg_Curl', 'Stiff-Legged_Dumbbell_Deadlift', 'Butt_Lift_Bridge', 'Single_Leg_Glute_Bridge', 'Glute_Kickback', 'Band_Good_Morning'],
+  abductor: ['Thigh_Abductor', 'Monster_Walk', 'Glute_Kickback'],
+  calf: ['Seated_Calf_Raise', 'Calf_Raises_-_With_Bands'],
+  pull: ['Wide-Grip_Lat_Pulldown', 'Seated_Cable_Rows', 'One-Arm_Dumbbell_Row', 'Inverted_Row', 'Band_Pull_Apart'],
+  push: ['Leverage_Chest_Press', 'Incline_Push-Up'],
+  shoulder: ['Leverage_Shoulder_Press', 'Shoulder_Press_-_With_Bands', 'Side_Lateral_Raise', 'Lateral_Raise_-_With_Bands'],
+  core: ['Pallof_Press', 'Side_Bridge', 'Plank', 'Dead_Bug', 'Bent-Knee_Hip_Raise', 'Knee_Hip_Raise_On_Parallel_Bars', 'Superman'],
+  cardio: ['Jogging_Treadmill', 'Walking_Treadmill', 'Recumbent_Bike', 'Trail_Running_Walking', 'Step-up_with_Knee_Raise'],
+};
+const HOME_OK = new Set(['Goblet_Squat', 'Bodyweight_Squat', 'Step-up_with_Knee_Raise', 'Dumbbell_Lunges', 'Bodyweight_Walking_Lunge', 'Stiff-Legged_Dumbbell_Deadlift',
+  'Butt_Lift_Bridge', 'Single_Leg_Glute_Bridge', 'Glute_Kickback', 'Band_Good_Morning', 'Monster_Walk', 'Calf_Raises_-_With_Bands', 'One-Arm_Dumbbell_Row', 'Inverted_Row',
+  'Band_Pull_Apart', 'Incline_Push-Up', 'Shoulder_Press_-_With_Bands', 'Side_Lateral_Raise', 'Lateral_Raise_-_With_Bands', 'Side_Bridge', 'Plank', 'Dead_Bug',
+  'Bent-Knee_Hip_Raise', 'Knee_Hip_Raise_On_Parallel_Bars', 'Superman', 'Standing_Hip_Circles']);
+const OUTSIDE_OK = new Set(['Bodyweight_Squat', 'Step-up_with_Knee_Raise', 'Bodyweight_Walking_Lunge', 'Butt_Lift_Bridge', 'Single_Leg_Glute_Bridge', 'Glute_Kickback',
+  'Calf_Raises_-_With_Bands', 'Inverted_Row', 'Incline_Push-Up', 'Plank', 'Side_Bridge', 'Dead_Bug', 'Bent-Knee_Hip_Raise', 'Knee_Hip_Raise_On_Parallel_Bars', 'Superman', 'Trail_Running_Walking']);
+export const envOk = (ex: string, env: Env) => (env === 'gym' ? ex !== 'Trail_Running_Walking' : env === 'home' ? HOME_OK.has(ex) : OUTSIDE_OK.has(ex));
+/** Not recommended in pregnancy: lying on the back/belly, hanging, running impact (conservative; ACOG). */
+export const PREG_UNSAFE = new Set(['Dead_Bug', 'Butt_Lift_Bridge', 'Single_Leg_Glute_Bridge', 'Bent-Knee_Hip_Raise', 'Superman', 'Plank', 'Knee_Hip_Raise_On_Parallel_Bars', 'Jogging_Treadmill', 'Hug_Knees_To_Chest', 'Bodyweight_Walking_Lunge']);
+export function alternatives(ex: string, env: Env, pregnant = false): string[] {
+  const pat = Object.values(PATTERNS).find((p) => p.includes(ex));
+  if (!pat) return [];
+  return pat.filter((x) => x !== ex && envOk(x, env) && !(pregnant && PREG_UNSAFE.has(x)));
+}
+
 const LOAD_HEAVY = new Set(['Bodyweight_Walking_Lunge', 'Step-up_with_Knee_Raise', 'Dumbbell_Lunges', 'Jogging_Treadmill', 'Goblet_Squat']);
 
 /** Run/walk intervals for progression level r (0 = first week). Total running time grows ≈10% per level. */
@@ -115,8 +142,8 @@ export function runPlan(r: number, env: Env, easy = false): RunPlan {
 }
 
 /** Build a session. g = strength progression step (weeks since start + feedback offset), r = run level. */
-export function buildSession(key: SessionKey, env: Env, g: number, r: number, opts: { pain?: boolean; short?: boolean } = {}): Session {
-  const easy = !!opts.pain;
+export function buildSession(key: SessionKey, env: Env, g: number, r: number, opts: { pain?: boolean; short?: boolean; pregnant?: boolean; swaps?: Record<string, string> } = {}): Session {
+  const easy = !!opts.pain || !!opts.pregnant;
   if (key === 'W') {
     const mins = Math.min(45, 25 + Math.floor(g / 4) * 5);
     const blocks: Block[] = [{ ex: env === 'gym' ? 'Walking_Treadmill' : 'Trail_Running_Walking', sets: 1, sec: mins * 60, rest: 0, kind: 'main' }, ...COOL.slice(0, 2)];
@@ -134,6 +161,19 @@ export function buildSession(key: SessionKey, env: Env, g: number, r: number, op
         ? { ex, sets, sec: easy ? 20 : hold, perSide: t.perSide, rest: 45, kind: 'main' as const }
         : { ex, sets, reps: easy ? Math.min(10, reps(t.base)) : reps(t.base), perSide: t.perSide, rest: 45, kind: 'main' as const };
     }).slice(0, 6);
+  // personal swaps ("always"), more variety from phase 2 on, and pregnancy-safe substitutes
+  const phase = Math.floor(g / 12);
+  const used = new Set<string>();
+  main = main.map((b) => {
+    let ex = b.ex;
+    const sw = opts.swaps?.[ex];
+    if (sw && envOk(sw, env)) ex = sw;
+    else if (phase >= 1) { const pool = [ex, ...alternatives(ex, env, opts.pregnant)]; ex = pool[phase % pool.length]; }
+    if (opts.pregnant && PREG_UNSAFE.has(ex)) ex = alternatives(ex, env, true)[0] ?? 'Side_Bridge';
+    if (used.has(ex)) ex = [b.ex, ...alternatives(b.ex, env, opts.pregnant)].find((x) => !used.has(x) && !(opts.pregnant && PREG_UNSAFE.has(x))) ?? ex;
+    used.add(ex);
+    return ex === b.ex ? b : { ...b, ex };
+  });
 
   if (opts.short) {
     // 10-minute version: 2 rounds of 4 moves, 40 s work / 20 s rest, no warm-up beyond a minute.
@@ -145,12 +185,13 @@ export function buildSession(key: SessionKey, env: Env, g: number, r: number, op
   const blocks: Block[] = [...WARM[env]];
   if (key === 'C') {
     run = runPlan(r, env, easy);
-    if (easy && env !== 'gym') { run.ex = 'Trail_Running_Walking'; }
-    if (easy && env === 'gym') { run.ex = 'Recumbent_Bike'; }
+    if (easy && env !== 'gym') { run.ex = env === 'home' ? 'Step-up_with_Knee_Raise' : 'Trail_Running_Walking'; }
+    if (easy && env === 'gym') { run.ex = opts.pregnant ? 'Walking_Treadmill' : 'Recumbent_Bike'; }
     blocks.push({ ex: run.ex, sets: run.reps, sec: run.runSec, rest: run.walkSec, kind: 'run' });
     main = main.map((b) => ({ ...b, sets: g < 6 ? 1 : 2 }));
   }
-  blocks.push(...main, ...(key === 'B' ? COOL_UPPER : COOL));
+  const cool = (key === 'B' ? COOL_UPPER : COOL).map((b) => (opts.pregnant && PREG_UNSAFE.has(b.ex) ? { ...b, ex: 'Cat_Stretch' } : b));
+  blocks.push(...main, ...cool);
 
   const secs = blocks.reduce((t, b) => {
     const work = b.sec ?? (b.reps ?? 10) * 3.5;

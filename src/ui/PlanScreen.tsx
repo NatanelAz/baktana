@@ -4,7 +4,7 @@ import { useT, PageHead, Seg, Bar, Sheet, KosherTag, toast, DayPicker, Switch, I
 import { addDays, DAY_EN, DAY_EN_SHORT, DAY_HE, DAY_HE_SHORT, dow, fmtDate, monthKey, today, weekDays, weekStart, fromISO, toISO, type ISO } from '../logic/dates';
 import {
   assignWeek, autoMenu, dayOnPlan, dayProgress, getWeek, isLightWeek, lightWeeksOfPhase, mealById, menuChosen, menuNeeded, phaseOf, planDay,
-  selectableMeals, weekIndex, workoutDaysOf, PHASE_WEEKS, allFoods, holidayOn,
+  selectableMeals, weekIndex, workoutDaysOf, PHASE_WEEKS, allFoods, holidayOn, isVeggie, toggleFavMeal,
 } from '../logic/plan';
 import { kashrutWarnings } from '../logic/kashrut';
 import { mealKosher, mealMacro } from '../logic/nutrition';
@@ -242,6 +242,8 @@ export function WeekPlanner({ ws, onDone }: { ws: ISO; onDone: () => void }) {
   const foodOn = s.profile?.planType !== 'workout';
   const workoutOn = s.profile?.planType !== 'food';
   const dayNames = t.he ? DAY_HE : DAY_EN;
+  const [filter, setFilter] = useState<'all' | 'fav' | 'quick' | 'veg'>('all');
+  const favs = s.settings.favMeals ?? [];
   const preview = useMemo(() => {
     const st = { ...s, weeks: { ...s.weeks, [ws]: assignWeek(s, ws, { ...w, assign: {} }) } };
     return weekDays(ws).flatMap((d) => kashrutWarnings(st, d));
@@ -287,18 +289,28 @@ export function WeekPlanner({ ws, onDone }: { ws: ISO; onDone: () => void }) {
             {chosen > 0 && <button className="btn btn-ghost" onClick={() => setW({ ...w, menu: {} })}>{t('ניקוי', 'Clear')}</button>}
           </div>
         </div>
+        <div className="chips" role="tablist">
+          {([['all', t('הכל', 'All')], ['fav', t('❤️ אהובות', '❤️ Favourites')], ['quick', t('⚡ מהירות', '⚡ Quick')], ['veg', t('🌱 צמחוניות', '🌱 Vegetarian')]] as const).map(([v, l]) => (
+            <button key={v} className={`chip ${filter === v ? 'on' : ''}`} aria-pressed={filter === v} onClick={() => setFilter(v)}>{l}</button>
+          ))}
+        </div>
         {(['breakfast', 'dinner'] as Slot[]).map((slot) => (
           <div key={slot} className="stack-s">
             <div className="section-title">{slot === 'breakfast' ? t('בוקר (קטן ומהיר)', 'Breakfast (small & quick)') : t('ערב וארוחות בבית', 'Dinner & home meals')}</div>
             <div className="card">
-              {selectableMeals(s, slot).filter((m) => slot === 'dinner' || !m.slots.includes('dinner')).map((m) => {
+              {selectableMeals(s, slot).filter((m) => slot === 'dinner' || !m.slots.includes('dinner'))
+                .filter((m) => filter === 'all' || (filter === 'fav' && favs.includes(m.id)) || (filter === 'quick' && m.quick) || (filter === 'veg' && isVeggie(m, foods)))
+                .sort((a, b) => Number(favs.includes(b.id)) - Number(favs.includes(a.id)))
+                .map((m) => {
                 const n = w.menu[m.id] ?? 0;
+                const fav = favs.includes(m.id);
                 return (
                   <div key={m.id} className="set-row">
                     <button className="grow" style={{ textAlign: 'start' }} onClick={() => add(m.id, 1)}>
                       <div className="lbl">{t.he ? m.he : m.en}</div>
-                      <div className="row hint"><KosherTag k={mealKosher(m, foods)} />{m.quick && <span>⚡ {t('מהיר', 'Quick')}</span>}{m.prep && <span>🍳 {t('מתאים לבישול מראש', 'Meal-prep friendly')}</span>}<Kcal v={mealMacro(m, foods).kcal} /></div>
+                      <div className="row hint"><KosherTag k={mealKosher(m, foods)} />{m.quick && <span>⚡ {t('מהיר', 'Quick')}</span>}{m.prep && <span>🍳 {t('מתאים לבישול מראש', 'Meal-prep friendly')}</span>}{isVeggie(m, foods) && <span>🌱</span>}<Kcal v={mealMacro(m, foods).kcal} /></div>
                     </button>
+                    <button className="icon-btn" aria-pressed={fav} aria-label={t('אהובה', 'Favourite')} onClick={() => update((d) => toggleFavMeal(d, m.id))} style={{ fontSize: 18 }}>{fav ? '❤️' : '🤍'}</button>
                     {n > 0 ? <div className="row"><button className="icon-btn" onClick={() => add(m.id, -1)} aria-label="−">−</button><span className="chip on" style={{ minHeight: 32 }}>×{n}</span></div>
                       : <button className="icon-btn" onClick={() => add(m.id, 1)} aria-label="+"><Icon.plus /></button>}
                   </div>
@@ -307,6 +319,7 @@ export function WeekPlanner({ ws, onDone }: { ws: ISO; onDone: () => void }) {
             </div>
           </div>
         ))}
+        {filter === 'fav' && !favs.length && <p className="t-foot center">{t('עוד אין ארוחות אהובות. לחיצה על 🤍 ליד ארוחה מסמנת אותה, והיא תופיע יותר בתפריט האוטומטי.', 'No favourites yet. Tap 🤍 next to a meal; favourites appear more often in the automatic menu.')}</p>}
       </div>
     ),
     <div className="stack" key="s">

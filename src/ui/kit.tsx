@@ -144,7 +144,7 @@ export function MacroLine({ m }: { m: { p: number; c: number; f: number } }) {
 }
 
 /** Five slim bars: protein, carbs, fat vs target; fibre (at least) and free sugar (at most). */
-export function NutriBars({ eaten, T, compact }: { eaten: { p: number; c: number; f: number; fib: number; fs: number }; T: { p: number; c: number; f: number; fib: number; fs: number }; compact?: boolean }) {
+export function NutriBars({ eaten, T, compact, only }: { eaten: { p: number; c: number; f: number; fib: number; fs: number }; T: { p: number; c: number; f: number; fib: number; fs: number }; compact?: boolean; only?: number[] }) {
   const t = useT();
   const rows: [string, number, number, 'target' | 'min' | 'max'][] = [
     [t('חלבון', 'Protein'), eaten.p, T.p, 'target'], [t('פחמימות', 'Carbs'), eaten.c, T.c, 'target'], [t('שומן', 'Fat'), eaten.f, T.f, 'target'],
@@ -152,7 +152,7 @@ export function NutriBars({ eaten, T, compact }: { eaten: { p: number; c: number
   ];
   return (
     <div className="nutri">
-      {rows.map(([label, v, tg, kind]) => {
+      {rows.filter((_, i) => !only || only.includes(i)).map(([label, v, tg, kind]) => {
         const over = kind === 'max' ? v > tg : kind === 'target' ? v > tg * 1.15 : false;
         const met = kind === 'min' && v >= tg;
         return (
@@ -167,6 +167,42 @@ export function NutriBars({ eaten, T, compact }: { eaten: { p: number; c: number
   );
 }
 
+/** Three small macro rings (protein, carbs, fat). The ring spans 0–130% of the target; a soft band marks the
+ *  "on target" zone (90–110%). Inside the zone a ✓ appears; above 115% the ring turns peach and shows ↑. */
+export function MacroRings({ eaten, T }: { eaten: { p: number; c: number; f: number }; T: { p: number; c: number; f: number } }) {
+  const t = useT();
+  const items: [string, number, number, string][] = [
+    [t('חלבון', 'Protein'), eaten.p, T.p, 'var(--lav-ink)'], [t('פחמימות', 'Carbs'), eaten.c, T.c, 'var(--butter-ink)'], [t('שומן', 'Fat'), eaten.f, T.f, 'var(--sky-ink)'],
+  ];
+  const size = 76, stroke = 8, r = (size - stroke) / 2, c = 2 * Math.PI * r, MAX = 1.3;
+  return (
+    <div className="macro-rings">
+      {items.map(([label, v, tg, color]) => {
+        const ratio = v / Math.max(tg, 1);
+        const over = ratio > 1.15, inZone = ratio >= 0.9 && ratio <= 1.1;
+        const fill = Math.min(ratio, MAX) / MAX;
+        const zoneStart = 0.9 / MAX, zoneLen = 0.2 / MAX;
+        return (
+          <div key={label} className="macro-ring" aria-label={`${label}: ${Math.round(v)} / ${tg}`}>
+            <div style={{ position: 'relative', width: size, height: size }}>
+              <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }} aria-hidden>
+                <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-3)" strokeWidth={stroke} />
+                <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeOpacity={0.18} strokeWidth={stroke + 4}
+                  strokeDasharray={`${c * zoneLen} ${c}`} strokeDashoffset={-c * zoneStart} />
+                <circle className="ring-fill" cx={size / 2} cy={size / 2} r={r} fill="none" stroke={over ? 'var(--peach-ink)' : color} strokeWidth={stroke} strokeLinecap="round"
+                  strokeDasharray={c} strokeDashoffset={c * (1 - fill)} />
+              </svg>
+              <div className="macro-center"><span className="num">{Math.round(v)}</span><span className="macro-unit">{over ? '↑' : inZone ? '✓' : t('ג׳', 'g')}</span></div>
+            </div>
+            <div className="macro-label">{label}</div>
+            <div className="macro-target num">{t(`יעד ${tg}`, `goal ${tg}`)}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ReadMore({ children, label }: { children: ReactNode; label?: string }) {
   const t = useT();
   return <details className="more"><summary>{label ?? t('קרא עוד…', 'Read more…')}</summary>{children}</details>;
@@ -174,6 +210,8 @@ export function ReadMore({ children, label }: { children: ReactNode; label?: str
 
 export function KosherTag({ k }: { k: Kosher }) {
   const t = useT();
+  const kosher = useStore((s) => s.settings.kosher !== false);
+  if (!kosher) return null;
   const l = { meat: t('בשרי', 'Meat'), dairy: t('חלבי', 'Dairy'), parve: t('פרווה', 'Parve') }[k];
   return <span className={`tag ${k}`}>{l}</span>;
 }

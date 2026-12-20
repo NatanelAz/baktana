@@ -12,6 +12,7 @@ export interface Food {
   kcal: number; p: number; c: number; f: number; // per 100 g
   fib?: number; fs?: number;                        // dietary fibre, free (added) sugar – g per 100 g
   unit?: Unit; custom?: boolean;
+  tags?: import('./restrictions').Tags;             // custom foods carry their own allergen / animal tags
 }
 
 const u = (g: number, he1: string, heN: string, en1: string, enN: string): Unit => ({ g, he: [he1, heN], en: [en1, enN] });
@@ -89,6 +90,7 @@ export const FOODS: Food[] = [
   F('veg_soup', 'מרק ירקות', 'Vegetable soup', 'parve', 'veg', 'veg', 35, 1.2, 6, 0.8, u(300, 'קערה', 'קערות', 'bowl', 'bowls')),
   F('lentil_soup', 'מרק עדשים', 'Lentil soup', 'parve', 'dry', 'protein', 80, 5, 12, 1.5, u(350, 'קערה', 'קערות', 'bowl', 'bowls')),
   F('israeli_salad', 'סלט ירקות קצוץ', 'Chopped vegetable salad', 'parve', 'veg', 'veg', 22, 1, 4.5, 0.2),
+  F('spinach', 'תרד', 'Spinach', 'parve', 'frozen', 'veg', 23, 2.9, 3.6, 0.4),
   F('pickles', 'מלפפון חמוץ', 'Pickles', 'parve', 'canned', 'veg', 12, 0.5, 2, 0.2, u(40, 'מלפפון', 'מלפפונים', 'pickle', 'pickles')),
   // Fruit
   F('apple', 'תפוח', 'Apple', 'parve', 'fruit', 'fruit', 52, 0.3, 14, 0.2, u(180, 'תפוח', 'תפוחים', 'apple', 'apples')),
@@ -114,6 +116,8 @@ export const FOODS: Food[] = [
   F('granola_bar', 'חטיף דגנים קטן', 'Small cereal bar', 'parve', 'snacks', 'treat', 400, 6, 70, 11, u(20, 'חטיף', 'חטיפים', 'bar', 'bars')),
   F('cake', 'עוגה', 'Cake', 'parve', 'bakery', 'treat', 380, 5, 52, 17, SLICE(50)),
   F('coffee', 'קפה', 'Coffee', 'parve', 'dry', 'other', 2, 0.1, 0, 0, CUP(240)),
+  F('soy_drink', 'משקה סויה (ללא סוכר)', 'Soy drink (unsweetened)', 'parve', 'dairy', 'other', 33, 3.3, 0.6, 1.8, CUP(240)),
+  F('oat_drink', 'משקה שיבולת שועל', 'Oat drink', 'parve', 'dairy', 'other', 45, 0.3, 7, 1.5, CUP(240)),
 ];
 
 // Fibre and free sugar per 100 g (USDA FoodData Central / typical Israeli labels). Lactose and whole-fruit sugar are not "free sugar" (WHO).
@@ -125,7 +129,7 @@ const FIB_FS: Record<string, [number, number]> = {
   mushrooms: [1, 0], eggplant: [3, 0], green_beans: [3.2, 0], mixed_veg: [4, 0], cabbage: [2.5, 0], pumpkin: [1, 0], tomato_sauce: [1.5, 1], veg_soup: [1.5, 0],
   lentil_soup: [3, 0], pickles: [1.2, 0], apple: [2.4, 0], banana: [2.6, 0], orange: [2.4, 0], clementine: [1.7, 0], strawberries: [2, 0], grapes: [0.9, 0],
   watermelon: [0.4, 0], dates: [6.7, 0], avocado: [6.7, 0], almonds: [12.5, 0], peanut_butter: [6, 5], olives: [3.2, 0], dark_choc: [8, 24], milk_choc: [3.4, 50],
-  israeli_salad: [1.6, 0], popcorn: [14.5, 0], ice_pop: [0, 18], pretzels: [3, 2], granola_bar: [4, 25], cake: [1, 30],
+  israeli_salad: [1.6, 0], spinach: [2.2, 0], popcorn: [14.5, 0], ice_pop: [0, 18], pretzels: [3, 2], granola_bar: [4, 25], cake: [1, 30],
 };
 for (const f of FOODS) { const x = FIB_FS[f.id]; f.fib = x?.[0] ?? 0; f.fs = x?.[1] ?? 0; }
 

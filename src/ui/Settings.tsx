@@ -5,11 +5,13 @@ import { cloudEnabled, getUser, onUser, signIn, signOut, onStatus, type SyncStat
 import { FOODS, type Food, type Kosher, type Dept, DEPT_LABEL, DEPT_ORDER } from '../data/foods';
 import { InstallGuide } from './Onboarding';
 import { CalendarSheet } from './CalendarSheet';
+import { RestrictionsEditor } from './RestrictionsEditor';
 import { EventsEditor } from './EventsEditor';
 import { exportCSV, Report } from './Report';
 import { enablePush, pushSupported } from '../push';
 import { addDays, today } from '../logic/dates';
-import { safeGoalDate, allFoods } from '../logic/plan';
+import { safeGoalDate, allFoods, foodAllowed } from '../logic/plan';
+import { ALLERGENS, type Allergen, type Animal } from '../data/restrictions';
 import type { Slot } from '../data/meals';
 import type { Env } from '../types';
 
@@ -55,6 +57,10 @@ export function Settings() {
         <Row label={t('חגים בלוח השנה', 'Jewish holidays')} inline><Switch on={st.holidaysOn} onChange={(v) => set('holidaysOn', v)} label="holidays" /></Row>
       </Group>
       <EventsEditor />
+
+      <Group title={t('תזונה מיוחדת, אלרגיות והיריון', 'Special diet, allergies & pregnancy')}>
+        <RestrictionsEditor />
+      </Group>
 
       <Group title={t('אוכל', 'Food')}>
         <button className="row-btn" onClick={() => setSheet('dislikes')}><div className="grow"><div className="lbl">{t('מאכלים שאני לא אוכלת', 'Foods I don’t eat', 'מאכלים שאני לא אוכל')}</div><div className="t-foot">{st.dislikes.length ? st.dislikes.map((id) => allFoods(s)[id]?.[t.lang === 'he' ? 'he' : 'en']).join(', ') : t('אין', 'None')}</div></div><Icon.chev /></button>
@@ -148,6 +154,8 @@ function DislikesSheet({ open, onClose }: { open: boolean; onClose: () => void }
 function FoodSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT();
   const [f, setF] = useState({ name: '', kosher: 'parve' as Kosher, dept: 'other' as Dept, kcal: '', p: '', c: '', fat: '', fib: '', fs: '' });
+  const [al, setAl] = useState<Allergen[]>([]);
+  const [an, setAn] = useState<Animal[]>([]);
   const ok = f.name.trim() && +f.kcal > 0;
   return (
     <Sheet open={open} onClose={onClose} title={t('מאכל חדש', 'New food')}>
@@ -159,8 +167,17 @@ function FoodSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         <div className="row wrap">{([['kcal', t('קלוריות', 'kcal')], ['p', t('חלבון', 'Protein')], ['c', t('פחמימה', 'Carbs')], ['fat', t('שומן', 'Fat')], ['fib', t('סיבים', 'Fibre')], ['fs', t('סוכר מוסף', 'Added sugar')]] as const).map(([k, l]) => (
           <label key={k} className="field grow" style={{ minWidth: '30%' }}><span className="label">{l}</span><input className="input num" inputMode="decimal" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
         ))}</div>
+        <div className="field"><span className="label">{t('מה יש בו? (חשוב לסינון אלרגיות ותזונה)', 'What’s in it? (needed for allergy & diet filters)')}</span>
+          <div className="chips">{([['meat', t('בשר/עוף', 'Meat')], ['fish', t('דג', 'Fish')], ['egg', t('ביצים', 'Eggs')], ['dairy', t('חלב', 'Dairy')], ['honey', t('דבש', 'Honey')]] as [Animal, string][]).map(([k, l]) => {
+            const on = an.includes(k); return <button key={k} className={`chip ${on ? 'on' : ''}`} onClick={() => setAn(on ? an.filter((x) => x !== k) : [...an, k])}>{l}</button>;
+          })}</div>
+          <div className="chips">{ALLERGENS.map((a) => { const on = al.includes(a.id); return <button key={a.id} className={`chip ${on ? 'on' : ''}`} onClick={() => setAl(on ? al.filter((x) => x !== a.id) : [...al, a.id])}>{(t.he ? a.he : a.en).split(' (')[0]}</button>; })}</div>
+          <span className="t-foot">{t('סמני כל אלרגן שמופיע ברכיבים או ב"עלול להכיל" שעל התווית.', 'Mark every allergen in the ingredients or the "may contain" line on the label.', 'סמן כל אלרגן שמופיע ברכיבים או ב"עלול להכיל" שעל התווית.')}</span>
+        </div>
         <button className="btn btn-primary btn-block" disabled={!ok} onClick={() => {
-          const food: Food = { id: 'u_' + Date.now().toString(36), he: f.name.trim(), en: f.name.trim(), kosher: f.kosher, dept: f.dept, role: 'other', kcal: +f.kcal, p: +f.p || 0, c: +f.c || 0, f: +f.fat || 0, fib: +f.fib || 0, fs: +f.fs || 0, custom: true };
+          const autoAn: Animal[] = [...an, ...(f.kosher === 'meat' && !an.includes('meat') ? ['meat' as Animal] : []), ...(f.kosher === 'dairy' && !an.includes('dairy') ? ['dairy' as Animal] : [])];
+          const autoAl: Allergen[] = [...al, ...(autoAn.includes('dairy') && !al.includes('dairy') ? ['dairy' as Allergen] : []), ...(autoAn.includes('egg') && !al.includes('egg') ? ['egg' as Allergen] : []), ...(autoAn.includes('fish') && !al.includes('fish') ? ['fish' as Allergen] : [])];
+          const food: Food = { id: 'u_' + Date.now().toString(36), he: f.name.trim(), en: f.name.trim(), kosher: f.kosher, dept: f.dept, role: 'other', kcal: +f.kcal, p: +f.p || 0, c: +f.c || 0, f: +f.fat || 0, fib: +f.fib || 0, fs: +f.fs || 0, custom: true, tags: { an: autoAn, al: autoAl } };
           update((d) => { d.custom.foods.push(food); }); toast(t('נוסף ✓', 'Added ✓')); onClose(); setF({ ...f, name: '', kcal: '', p: '', c: '', fat: '', fib: '', fs: '' });
         }}>{t('שמירה', 'Save')}</button>
       </div>
@@ -190,7 +207,7 @@ function MealSheetCustom({ open, onClose }: { open: boolean; onClose: () => void
         ))}
         <div className="row">
           <select className="input grow" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">{t('הוספת רכיב…', 'Add ingredient…')}</option>
-            {Object.values(foods).filter((f) => f.id !== 'coffee').sort((a, b) => (t.he ? a.he : a.en).localeCompare(t.he ? b.he : b.en)).map((f) => <option key={f.id} value={f.id}>{t.he ? f.he : f.en}</option>)}</select>
+            {Object.values(foods).filter((f) => f.id !== 'coffee' && foodAllowed(s, f.id)).sort((a, b) => (t.he ? a.he : a.en).localeCompare(t.he ? b.he : b.en)).map((f) => <option key={f.id} value={f.id}>{t.he ? f.he : f.en}</option>)}</select>
           <button className="btn btn-secondary" disabled={!pick} onClick={() => { setItems([...items, [pick, foods[pick].unit?.g ?? 100]]); setPick(''); }}>{t('הוספה', 'Add')}</button>
         </div>
         {mixed && <div className="banner warn"><span className="b-emoji">⚠️</span><span>{t('אי אפשר לשלב בשרי וחלבי באותה ארוחה.', 'Meat and dairy can’t be in the same meal.')}</span></div>}

@@ -8,6 +8,8 @@ import { FOODS } from '../data/foods';
 import type { Gender, PlanType } from '../types';
 import { go } from './nav';
 import { EventsEditor } from './EventsEditor';
+import { RestrictionsEditor } from './RestrictionsEditor';
+import { FOOD_TAGS, violation } from '../data/restrictions';
 
 export function Welcome() {
   const t = useT();
@@ -104,6 +106,8 @@ export function Setup() {
   const [favs, setFavs] = useState<string[]>([]);
   const [planType, setPlanType] = useState<PlanType>('both');
   const holidaysOn = useStore((s) => s.settings.holidaysOn);
+  const st = useStore((s) => s.settings);
+  const r = { diet: st.diet ?? 'all', allergies: st.allergies ?? [], kosher: st.kosher !== false, lifeStage: st.lifeStage ?? 'none', trimester: st.trimester ?? 1 } as const;
   const w = parseFloat(weight), g = parseFloat(goal);
   const valid = w >= 35 && w <= 250 && g >= 35 && g <= 250;
   const minHealthy = Math.round(18.5 * (height / 100) ** 2);
@@ -115,7 +119,8 @@ export function Setup() {
   const finish = () => {
     update((d) => {
       d.profile = { gender, age, heightCm: height, startWeight: w, goalWeight: g, goalDate: tooFast ? safe : goalDate, startDate: weekStart(today()), planType, joined: today() };
-      d.settings.favorites = favs;
+      d.settings.favorites = favs.filter((id) => !violation(FOOD_TAGS[id], r));
+      if (gender === 'm') d.settings.lifeStage = 'none';
       d.weights = [{ date: today(), kg: w }];
     });
     go({ tab: 'plan', planning: weekStart(today()) });
@@ -149,16 +154,22 @@ export function Setup() {
       )}
       {valid && !tooFast && !tooLow && <div className="banner soft"><span className="b-emoji">✓</span><span>{t(`קצב של כ-${((w - g) / Math.max(1, diffDays(goalDate, today()) / 7)).toFixed(2)} ק״ג בשבוע. בטוח ובר-קיימא.`, `About ${((w - g) / Math.max(1, diffDays(goalDate, today()) / 7)).toFixed(2)} kg per week. Safe and sustainable.`)}</span></div>}
     </div>,
-    // 2 – favourites (optional)
+    // 2 – special diet, allergies, pregnancy
+    <div className="stack" key="r">
+      <h1 className="t-title">{t('תזונה מיוחדת ורגישויות', 'Special diet & allergies')}</h1>
+      <p className="muted">{t('חשוב מאוד. כל הארוחות, החטיפים ורשימת הקניות יסוננו לפי מה שתסמני כאן. אפשר לשנות בכל זמן בהגדרות.', 'Very important. All meals, snacks and the shopping list are filtered by what you mark here. You can change it anytime in Settings.', 'חשוב מאוד. כל הארוחות, החטיפים ורשימת הקניות יסוננו לפי מה שתסמן כאן. אפשר לשנות בכל זמן בהגדרות.')}</p>
+      <RestrictionsEditor gender={gender} />
+    </div>,
+    // 3 – favourites (optional)
     <div className="stack" key="2">
       <h1 className="t-title">{t('מה את אוהבת לאכול?', 'What do you like to eat?', 'מה אתה אוהב לאכול?')}</h1>
       <p className="muted">{t('לא חובה. נבחר בשבילך ארוחות שמשלבות אותם.', 'Optional. We’ll favour meals that include them.')}</p>
-      <div className="chips">{FOODS.filter((f) => FAV_IDS.includes(f.id)).map((f) => {
+      <div className="chips">{FOODS.filter((f) => FAV_IDS.includes(f.id) && !violation(FOOD_TAGS[f.id], r)).map((f) => {
         const on = favs.includes(f.id);
         return <button key={f.id} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setFavs(on ? favs.filter((x) => x !== f.id) : [...favs, f.id])}>{t.he ? f.he : f.en}</button>;
       })}</div>
     </div>,
-    // 3 – which plan
+    // 4 – which plan
     <div className="stack" key="3">
       <h1 className="t-title">{t('איזו תוכנית לבנות?', 'Which plan should we build?')}</h1>
       {([['both', '🥗🏃', t('תזונה ואימונים', 'Nutrition & workouts'), t('הכי מומלץ. השילוב שמביא תוצאות ושומר על השרירים.', 'Recommended. The combination that works and protects muscle.')],
@@ -169,7 +180,7 @@ export function Setup() {
         </button>
       ))}
     </div>,
-    // 4 – holidays & vacations
+    // 5 – holidays & vacations
     <div className="stack" key="4">
       <h1 className="t-title">{t('חגים וחופשות', 'Holidays & vacations')}</h1>
       <p className="muted">{t('לא חובה, אבל זה עושה הבדל גדול. דקה עכשיו חוסכת "נפילות" בהמשך.', 'Optional, but it makes a big difference. A minute now saves "slips" later.')}</p>
@@ -201,7 +212,7 @@ export function Setup() {
       <div className="row">
         {step > 0 && <button className="btn btn-secondary btn-lg" onClick={() => setStep(step - 1)}>{t('חזרה', 'Back')}</button>}
         <button className="btn btn-primary btn-lg grow" disabled={!canNext} onClick={() => (step < pages.length - 1 ? setStep(step + 1) : finish())}>
-          {step === 2 && !favs.length ? t('דלגי', 'Skip', 'דלג') : step < pages.length - 1 ? t('המשך', 'Continue') : t('בונים את התוכנית', 'Build my plan')}
+          {step === 3 && !favs.length ? t('דלגי', 'Skip', 'דלג') : step < pages.length - 1 ? t('המשך', 'Continue') : t('בונים את התוכנית', 'Build my plan')}
         </button>
       </div>
     </div>

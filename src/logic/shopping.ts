@@ -2,7 +2,6 @@
 import type { State } from '../types';
 import { type ISO, weekDays, today } from './dates';
 import { planDay, allFoods } from './plan';
-import { SNACKS } from '../data/meals';
 import { DEPT_ORDER, type Dept, type Food } from '../data/foods';
 import { COFFEE_MILK_ML } from './nutrition';
 
@@ -31,9 +30,12 @@ export function dishesForWeek(s: State, ws: ISO, fromToday = true): DishLine[] {
       if (!m.items.length) continue;
       add(m.meal.id, lang === 'he' ? m.meal.he : m.meal.en, m.items, 1);
     }
-    const sn = SNACKS.find((x) => x.id === p.snackId);
-    if (sn) add('snacks', lang === 'he' ? 'חטיפים יומיים' : 'Daily snacks', sn.items, 1);
-    if (p.coffee.milk && p.coffee.cups) add('coffee', lang === 'he' ? 'קפה עם חלב' : 'Coffee with milk', [['milk', COFFEE_MILK_ML[s.settings.coffeeSize] * p.coffee.cups * 1.03]], 1);
+    const sn = p.snack;
+    if (sn && sn.items.length) add('snacks', lang === 'he' ? 'חטיפים יומיים' : 'Daily snacks', sn.items, 1);
+    if (p.coffee.milk && p.coffee.milkType && p.coffee.cups) {
+      const milkId = p.coffee.milkType === 'cow' ? 'milk' : p.coffee.milkType === 'soy' ? 'soy_drink' : 'oat_drink';
+      add('coffee', lang === 'he' ? 'קפה' : 'Coffee', [[milkId, COFFEE_MILK_ML[s.settings.coffeeSize] * p.coffee.cups * 1.03]], 1);
+    }
   }
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, lang));
 }
@@ -55,7 +57,7 @@ export function byDept(lines: ShopLine[]): [Dept, ShopLine[]][] {
 export function buyText(l: ShopLine, lang: 'he' | 'en') {
   const f = l.food;
   if (f.dept === 'oils' && f.id === 'olive_oil') return '';
-  if (f.id === 'milk' || f.id === 'milk_low') {
+  if (f.id === 'milk' || f.id === 'milk_low' || f.id === 'soy_drink' || f.id === 'oat_drink') {
     const liters = Math.max(1, Math.ceil(l.grams / 1000));
     return lang === 'he' ? `${liters} ליטר` : `${liters} L`;
   }

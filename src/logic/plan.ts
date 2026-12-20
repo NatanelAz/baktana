@@ -7,14 +7,17 @@ import { addDays, diffDays, dow, today, weekDays, weekStart, inRange } from './d
 import { FOOD_BY_ID, type Food, type Kosher } from '../data/foods';
 import { MEALS, SNACKS, SPECIAL_MEALS, EAT_OUT, type Meal, type Slot } from '../data/meals';
 import HOLIDAYS from '../data/holidays.json';
+import { FOOD_TAGS, OUT_TAGS, violation, type Restrictions } from '../data/restrictions';
+import { PLATE_CARB, PLATE_PROTEIN, PLATE_VEG, HUNGRY, type Snack } from '../data/meals';
 import {
-  addM, subM, M, coffeeMacro, maintenance, mealKosher, mealMacro, minIntake, mulM, plateMacro, plateKosher, safeWeeks, foodMacro,
+  type MilkType, addM, subM, M, coffeeMacro, maintenance, mealKosher, mealMacro, minIntake, mulM, plateMacro, plateKosher, safeWeeks, foodMacro,
   weeklyRate, workoutKcal, ZERO, SIZE_K, EXTRA_KCAL, KCAL_PER_KG, itemsMacro, dayTargets, type Macro, type Targets,
 } from './nutrition';
 import { buildSession, sessionOrder, type Session } from './workouts';
 
 export const PHASE_WEEKS = 12;
 export const SLOTS: Slot[] = ['breakfast', 'lunch', 'dinner'];
+export const SPECIAL_IDS = SPECIAL_MEALS;
 export const SLOT_TIME: Record<Slot, number> = { breakfast: 8, lunch: 13, dinner: 19.5 };
 export const SNACK_TIME = 16.5;
 export const COFFEE_TIMES = [8.5, 16.5, 11];
@@ -25,7 +28,40 @@ export function allFoods(s: State): Record<string, Food> {
 }
 export function allMeals(s: State): Meal[] { return [...MEALS, ...s.custom.meals]; }
 export function mealById(s: State, id: string): Meal | undefined { return allMeals(s).find((m) => m.id === id); }
-export function isAllowed(m: Meal, s: State) { return !m.items.some(([f]) => s.settings.dislikes.includes(f)); }
+// ───────────────────────── restrictions (SAFETY-CRITICAL) ─────────────────────────
+// Layer 1: every list the user can pick from is filtered here. Layer 2: assignWeek only uses allowed meals.
+// Layer 3: planDay re-checks every planned ingredient and replaces anything not allowed. Layer 4: unit tests over many combinations.
+export function restrictions(s: State): Restrictions {
+  const st = s.settings;
+  return { diet: st.diet ?? 'all', allergies: st.allergies ?? [], kosher: st.kosher ?? true, lifeStage: st.lifeStage ?? 'none', trimester: st.trimester ?? 1 };
+}
+export function foodTags(s: State, id: string) { return FOOD_TAGS[id] ?? allFoods(s)[id]?.tags; }
+export function foodViolation(s: State, id: string): string | null {
+  if (s.settings.dislikes.includes(id)) return 'dislike';
+  if (!allFoods(s)[id]) return 'missing';
+  return violation(foodTags(s, id), restrictions(s));
+}
+export const foodAllowed = (s: State, id: string) => !foodViolation(s, id);
+export const itemsAllowed = (s: State, items: [string, number][]) => items.every(([id]) => foodAllowed(s, id));
+/** Meals with an ingredient list must be fully allowed. Fixed estimates (family meal, eating out) have no list: allowed, but flagged as "check yourself". */
+export function isAllowed(m: Meal, s: State) { return m.fixed || m.id === 'skip' || m.id === 'plate' ? true : itemsAllowed(s, m.items); }
+export const outAllowed = (s: State, presetId: string) => !violation(OUT_TAGS[presetId], restrictions(s));
+export const unknownContents = (m: Meal) => !!m.fixed;
+/** Milk for coffee: cow's milk if allowed, else soy, else oat, else none (black coffee). */
+export function milkType(s: State): MilkType | null {
+  if (foodAllowed(s, 'milk')) return 'cow';
+  if (foodAllowed(s, 'soy_drink')) return 'soy';
+  if (foodAllowed(s, 'oat_drink')) return 'oat';
+  return null;
+}
+export const allowedSnacks = (s: State) => SNACKS.filter((x) => itemsAllowed(s, x.items));
+export const allowedHungry = (s: State) => HUNGRY.filter((x) => itemsAllowed(s, x.items));
+export const allowedPlate = (s: State) => ({
+  protein: PLATE_PROTEIN.filter((o) => foodAllowed(s, o.food)),
+  carb: PLATE_CARB.filter((o) => !o.food || foodAllowed(s, o.food)),
+  veg: PLATE_VEG.filter((o) => foodAllowed(s, o.food)),
+});
+export function safeFallback(s: State, slot: Slot): string { return selectableMeals(s, slot)[0]?.id ?? 'skip'; }
 export const selectableMeals = (s: State, slot: Slot) =>
   allMeals(s).filter((m) => !SPECIAL_MEALS.has(m.id) && m.slots.includes(slot) && isAllowed(m, s));
 
@@ -80,9 +116,18 @@ export function isLightDay(s: State, d: ISO) {
 
 export function rateNow(s: State): number {
   const p = s.profile; if (!p) return 0;
+  if (s.settings.lifeStage === 'pregnant') return 0; // no weight loss during pregnancy
   const kgLeft = currentWeight(s) - p.goalWeight;
   const weeksLeft = diffDays(p.goalDate, today()) / 7;
-  return weeklyRate(kgLeft, weeksLeft * (11 / 12));
+  const r = weeklyRate(kgLeft, weeksLeft * (11 / 12));
+  return s.settings.lifeStage === 'breastfeeding' ? Math.min(r, 0.25) : r;
+}
+/** Extra energy: pregnancy 2nd/3rd trimester (+340/+450, IOM), breastfeeding (+330). */
+export function lifeStageExtra(s: State) {
+  const st = s.settings;
+  if (st.lifeStage === 'pregnant') return st.trimester === 3 ? 450 : st.trimester === 2 ? 340 : 0;
+  if (st.lifeStage === 'breastfeeding') return 330;
+  return 0;
 }
 export function goalMeter(s: State) {
   const p = s.profile!;
@@ -131,7 +176,13 @@ export function menuChosen(s: State, w: WeekPlan) {
   return Object.entries(w.menu).reduce((t, [id, n]) => (mealById(s, id) ? t + n : t), 0);
 }
 
-function favScore(m: Meal, s: State) { return m.items.filter(([f]) => s.settings.favorites.includes(f)).length; }
+function favScore(m: Meal, s: State) { return m.items.filter(([f]) => s.settings.favorites.includes(f)).length + (s.settings.favMeals?.includes(m.id) ? 5 : 0); }
+/** Vegetarian = no meat and no fish (eggs and dairy are fine). */
+export function isVeggie(m: Meal, foods: Record<string, Food>) { return !m.fixed && m.items.every(([id]) => foods[id] && foods[id].kosher !== 'meat' && foods[id].dept !== 'fish' && foods[id].id !== 'tuna_can'); }
+export function toggleFavMeal(d: State, id: string) {
+  const f = d.settings.favMeals ?? [];
+  d.settings.favMeals = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
+}
 
 /** Pick a varied menu that fills every open slot, preferring favourites and batch-cookable meals. */
 export function autoMenu(s: State, w: WeekPlan): Record<string, number> {
@@ -139,10 +190,11 @@ export function autoMenu(s: State, w: WeekPlan): Record<string, number> {
   const menu: Record<string, number> = {};
   const pick = (slot: Slot, n: number) => {
     const pool = selectableMeals(s, slot)
-      .map((m, i) => ({ m, k: favScore(m, s) * 3 + (m.prep ? 1 : 0) + ((i * 7919) % 10) / 10 }))
+      .map((m, i) => { const mm = mealMacro(m, allFoods(s)); const protShare = (mm.p * 4) / Math.max(mm.kcal, 1);
+        return { m, k: favScore(m, s) * 3 + (m.prep ? 1 : 0) + (protShare >= 0.25 ? 1.5 : protShare < 0.18 ? -1 : 0) + ((i * 7919) % 10) / 10 }; })
       .sort((a, b) => b.k - a.k).map((x) => x.m);
     if (!pool.length) return;
-    const distinct = Math.min(pool.length, slot === 'breakfast' ? 3 : 4);
+    const distinct = Math.min(pool.length, slot === 'breakfast' ? 3 : 5);
     for (let i = 0; i < n; i++) { const m = pool[i % distinct]; menu[m.id] = (menu[m.id] ?? 0) + 1; }
   };
   pick('breakfast', need.breakfast);
@@ -155,7 +207,7 @@ export function assignWeek(s: State, ws: ISO, w: WeekPlan): WeekPlan {
   const days = weekDays(ws);
   const bQueue: string[] = [], dQueue: string[] = [];
   for (const [id, n] of Object.entries(w.menu)) {
-    const m = mealById(s, id); if (!m) continue;
+    const m = mealById(s, id); if (!m || !isAllowed(m, s)) continue;
     for (let i = 0; i < n; i++) (m.slots.includes('breakfast') && !m.slots.includes('dinner') ? bQueue : dQueue).push(id);
   }
   // interleave so the same meal isn't on consecutive days
@@ -167,18 +219,20 @@ export function assignWeek(s: State, ws: ISO, w: WeekPlan): WeekPlan {
   for (const d of days) {
     const wd = dow(d);
     const a: Partial<Record<Slot, string>> = {};
-    const keep = w.assign[d] ?? {};
+    const keep: Partial<Record<Slot, string>> = {};
+    for (const [sl, id] of Object.entries(w.assign[d] ?? {})) { const m = mealById(s, id as string); if (m && isAllowed(m, s)) keep[sl as Slot] = id as string; }
+    const satCake = mealById(s, 'sat_cake');
     // breakfast
-    a.breakfast = keep.breakfast ?? (wd === 6 ? 'sat_cake' : bq.length ? bq[bi++ % bq.length] : 'skip');
+    a.breakfast = keep.breakfast ?? (wd === 6 && satCake && isAllowed(satCake, s) ? 'sat_cake' : bq.length ? bq[bi++ % bq.length] : 'skip');
     // lunch
     if (wd <= 4) a.lunch = keep.lunch ?? 'plate';
-    else if (wd === 5) a.lunch = keep.lunch ?? (dq.length ? dq[di++ % dq.length] : 'd_tuna_salad');
+    else if (wd === 5) a.lunch = keep.lunch ?? (dq.length ? dq[di++ % dq.length] : safeFallback(s, 'lunch'));
     else a.lunch = keep.lunch ?? (w.bigShabbat ? 'shabbat_lunch' : 'shabbat_light');
     // dinner
     if (wd === w.treatDay) a.dinner = wd === 5 ? 'family_friday' : 'treat_event';
     else if (wd === w.eatOutDay) a.dinner = 'eat_out';
     else if (wd === 5) a.dinner = 'family_light';
-    else a.dinner = keep.dinner && !SPECIAL_MEALS.has(keep.dinner) ? keep.dinner : dq.length ? dq[di++ % dq.length] : 'd_omelet_salad';
+    else a.dinner = keep.dinner && !SPECIAL_MEALS.has(keep.dinner) ? keep.dinner : dq.length ? dq[di++ % dq.length] : safeFallback(s, 'dinner');
     assign[d] = a;
   }
   return { ...w, assign };
@@ -206,11 +260,12 @@ export function weekTargets(s: State, ws: ISO): Record<ISO, number> {
   let budget = 0, wsum = 0;
   for (const d of days) {
     const deficit = isLightDay(s, d) ? 0 : (rate * KCAL_PER_KG) / 7;
-    const dayNeed = maint + (wdays.has(d) && p.planType !== 'food' ? workoutKcal(kg, sessMin) : 0) - deficit;
+    const dayNeed = maint + lifeStageExtra(s) + (wdays.has(d) && p.planType !== 'food' ? workoutKcal(kg, sessMin) : 0) - deficit;
     budget += dayNeed * (1 + (s.adjustPct || 0) / 100);
     wsum += DAY_WEIGHT(w, dow(d));
   }
-  for (const d of days) raw[d] = Math.max(minIntake(p.gender), Math.round((budget * DAY_WEIGHT(w, dow(d))) / wsum / 10) * 10);
+  const floor = s.settings.lifeStage === 'breastfeeding' ? 1800 : s.settings.lifeStage === 'pregnant' ? Math.max(1800, minIntake(p.gender)) : minIntake(p.gender);
+  for (const d of days) raw[d] = Math.max(floor, Math.round((budget * DAY_WEIGHT(w, dow(d))) / wsum / 10) * 10);
   return raw;
 }
 
@@ -222,17 +277,20 @@ export interface PlannedMeal {
 }
 export interface PlannedDay {
   date: ISO; target: number; targets: Targets; light: boolean; holiday?: string;
-  meals: PlannedMeal[]; snackId: string; snackMacro: Macro;
-  coffee: { cups: number; each: Macro; milk: boolean };
+  meals: PlannedMeal[]; snackId: string; snack: Snack; snackMacro: Macro;
+  coffee: { cups: number; each: Macro; milk: boolean; milkType: MilkType | null };
   session?: Session; sessionIndex?: number;
   total: Macro;
 }
 
 
-export function snackFor(s: State, d: ISO) {
-  const allowed = SNACKS.filter((x) => !x.items.some(([f]) => s.settings.dislikes.includes(f)));
-  const i = Math.abs(diffDays(d, '2024-01-07')) % allowed.length;
-  return allowed[i] ?? SNACKS[0];
+export const NO_SNACK: Snack = { id: 'none', he: 'אין חטיף מתאים להגדרות', en: 'No suitable snack', items: [] };
+export function snackFor(s: State, d: ISO): Snack {
+  const chosen = s.log[d]?.snack?.id;
+  const allowed = allowedSnacks(s);
+  if (chosen) { const c = allowed.find((x) => x.id === chosen); if (c) return c; }
+  if (!allowed.length) return NO_SNACK;
+  return allowed[Math.abs(diffDays(d, '2024-01-07')) % allowed.length];
 }
 
 export function painActive(s: State, d: ISO = today()) { return !!s.pain && diffDays(d, s.pain.date) <= 14; }
@@ -249,7 +307,7 @@ export function sessionFor(s: State, d: ISO): { session: Session; index: number 
   const wi = Math.max(0, weekIndex(s, d));
   const g = Math.max(0, wi + s.level.strength);
   const r = Math.max(0, wi + s.level.run);
-  return { session: buildSession(key, env, g, r, { pain: painActive(s, d) }), index: i };
+  return { session: buildSession(key, env, g, r, { pain: painActive(s, d), pregnant: s.settings.lifeStage === 'pregnant', swaps: s.settings.exSwaps }), index: i };
 }
 
 /** Portion balancing: extras / bigger days earlier in the week gently shrink portions on the remaining days (max −15%). */
@@ -308,8 +366,9 @@ export function planDay(s: State, d: ISO): PlannedDay {
   const st = s.settings;
   const p = s.profile;
   const T = dayTargets(target, p?.gender ?? 'f', p?.goalWeight ?? 65, st.proteinPerKg, st.fatPct);
-  const coffeeEach = coffeeMacro(st.coffeeSize, st.coffeeMilk);
-  const cups = st.coffeeCups;
+  const mt = milkType(s);
+  const coffeeEach = coffeeMacro(st.coffeeSize, st.coffeeMilk && !!mt, mt ?? 'cow');
+  const cups = st.lifeStage === 'pregnant' ? Math.min(st.coffeeCups, 2) : st.coffeeCups; // caffeine ≤ 200 mg/day in pregnancy
   const snack = snackFor(s, d);
   const snackMacro = itemsMacro(snack.items, foods);
   const assign = w.assign[d] ?? assignWeek(s, ws, w).assign[d] ?? {};
@@ -318,8 +377,11 @@ export function planDay(s: State, d: ISO): PlannedDay {
 
   const metas = SLOTS.map((slot) => {
     const l = log?.meals[slot];
-    const id = l?.status === 'skipped' ? 'skip' : l?.swap ?? assign[slot] ?? 'skip';
-    return { slot, meal: mealById(s, id) ?? MEALS.find((m) => m.id === 'skip')! };
+    let id = l?.status === 'skipped' ? 'skip' : l?.swap ?? assign[slot] ?? 'skip';
+    let meal = mealById(s, id);
+    // guard: anything not allowed by the current restrictions is replaced by a safe meal
+    if (!meal || !isAllowed(meal, s)) { id = safeFallback(s, slot); meal = mealById(s, id); }
+    return { slot, meal: meal ?? MEALS.find((m) => m.id === 'skip')! };
   });
   const isFixed = (m: Meal) => !!m.fixed || m.id === 'skip' || m.kind === 'shabbat';
   const out: Record<string, PlannedMeal> = {};
@@ -330,7 +392,7 @@ export function planDay(s: State, d: ISO): PlannedDay {
   let R: Macro = subM(subM(M(T.kcal, T.p, T.c, T.f, T.fib), mulM(coffeeEach, cups)), snackMacro);
   for (const { slot, meal } of metas.filter((x) => isFixed(x.meal) || x.meal.id === 'eat_out')) {
     let macro: Macro; let kosher: Kosher = meal.fixed?.kosher ?? 'parve';
-    const pr = meal.id === 'eat_out' ? EAT_OUT.find((x) => x.id === log?.meals[slot]?.outPreset) : undefined;
+    const pr = meal.id === 'eat_out' ? EAT_OUT.find((x) => x.id === log?.meals[slot]?.outPreset && outAllowed(s, x.id)) : undefined;
     if (pr) { macro = M(pr.kcal, pr.p, pr.c, pr.f, pr.fib ?? 5, pr.fs ?? 8); kosher = pr.kosher; }
     else if (meal.fixed) macro = M(meal.fixed.kcal, meal.fixed.p, meal.fixed.c, meal.fixed.f, meal.fixed.fib, meal.fixed.fs);
     else if (meal.id === 'skip') macro = ZERO;
@@ -346,7 +408,14 @@ export function planDay(s: State, d: ISO): PlannedDay {
   // 2) build-a-plate (buffet): hand portions sized to its share of calories and protein
   for (const { slot, meal } of flex.filter((x) => x.meal.id === 'plate')) {
     const k = share[slot] / shareSum;
-    const ch = log?.meals[slot]?.plate ?? { protein: 'chicken', carb: 'rice', veg: 'salad', size: 'regular' as const };
+    const ap = allowedPlate(s);
+    const raw = log?.meals[slot]?.plate;
+    const ch = {
+      protein: ap.protein.find((o) => o.id === raw?.protein)?.id ?? ap.protein[0]?.id ?? 'legumes',
+      carb: ap.carb.find((o) => o.id === raw?.carb)?.id ?? ap.carb[0]?.id ?? 'none',
+      veg: ap.veg.find((o) => o.id === raw?.veg)?.id ?? ap.veg[0]?.id ?? 'salad',
+      size: raw?.size ?? ('regular' as const),
+    };
     const macro = plateMacro(ch, R.kcal * k, foods, R.p * k);
     out[slot] = mk(slot, meal, macro, plateKosher(ch), [], R.kcal * k, R.p * k);
   }
@@ -367,12 +436,17 @@ export function planDay(s: State, d: ISO): PlannedDay {
     out[x.slot] = mk(x.slot, x.meal, itemsMacro(items, foods), mealKosher(x.meal, foods), items, x.slotK);
   }
 
-  const meals = SLOTS.map((slot) => out[slot]);
+  // final safety check: no planned ingredient may violate a restriction
+  const meals = SLOTS.map((slot) => {
+    const pm = out[slot];
+    if (pm.items.some(([id]) => !foodAllowed(s, id))) return mk(slot, MEALS.find((m) => m.id === 'skip')!, ZERO, 'parve', [], 0);
+    return pm;
+  });
   const sess = sessionFor(s, d);
   const total = meals.reduce((t, m) => addM(t, m.macro), addM(mulM(coffeeEach, cups), snackMacro));
   return {
     date: d, target, targets: T, light: isLightDay(s, d), holiday: holidayOn(s, d),
-    meals, snackId: snack.id, snackMacro, coffee: { cups, each: coffeeEach, milk: st.coffeeMilk },
+    meals, snackId: snack.id, snack, snackMacro, coffee: { cups, each: coffeeEach, milk: st.coffeeMilk && !!mt, milkType: mt },
     session: sess?.session, sessionIndex: sess?.index, total,
   };
 }
